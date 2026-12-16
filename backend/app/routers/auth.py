@@ -95,6 +95,17 @@ def _issue_tokens(user: Dict[str, Any]) -> TokenResponse:
     )
 
 
+@router.get("/config")
+def get_auth_config() -> Dict[str, Any]:
+    """Konfigurasi publik autentikasi agar APK/Web selalu sinkron dengan Client ID aktif server."""
+    raw_ids = [c.strip() for c in (settings.google_web_client_id or "").split(",") if c.strip()]
+    primary_client_id = raw_ids[0] if raw_ids else ""
+    return {
+        "google_web_client_id": primary_client_id,
+        "google_login_enabled": bool(primary_client_id),
+    }
+
+
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, request: Request) -> TokenResponse:
     """Daftar akun petugas baru dengan email dan kata sandi (minimal 8 karakter)."""

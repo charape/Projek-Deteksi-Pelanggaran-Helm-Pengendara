@@ -156,3 +156,8 @@ def test_default_administrator_login_with_username_admin(tmp_path, monkeypatch):
     assert data["user"]["role"] == "Administrator"
     assert data["user"]["email"] == "admin@cekhelm.id"
     assert data["access_token"]
+
+    cfg = client.get("/api/v1/auth/config")
+    assert cfg.status_code == 200
+    assert "google_web_client_id" in cfg.json()
+    assert "google_login_enabled" in cfg.json()

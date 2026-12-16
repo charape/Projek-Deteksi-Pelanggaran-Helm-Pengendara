@@ -43,21 +43,46 @@ class AuthSessionResult {
 class AuthService {
   final http.Client _client;
   GoogleSignIn? _googleSignInInstance;
+  String? _activeGoogleClientId;
+  final bool _injectedGoogleSignIn;
 
   AuthService({http.Client? client, GoogleSignIn? googleSignIn})
       : _client = client ?? http.Client(),
-        _googleSignInInstance = googleSignIn;
+        _googleSignInInstance = googleSignIn,
+        _injectedGoogleSignIn = googleSignIn != null;
 
-  GoogleSignIn _getGoogleSignIn() {
-    _googleSignInInstance ??= GoogleSignIn(
-      scopes: const ['email', 'profile'],
-      clientId: kIsWeb && ApiConfig.googleWebClientId.isNotEmpty
-          ? ApiConfig.googleWebClientId
-          : null,
-      serverClientId: !kIsWeb && ApiConfig.googleWebClientId.isNotEmpty
-          ? ApiConfig.googleWebClientId
-          : null,
-    );
+  Future<String> _resolveGoogleWebClientId() async {
+    try {
+      final resp = await _client
+          .get(Uri.parse('${ApiConfig.baseUrl}/api/v1/auth/config'))
+          .timeout(const Duration(seconds: 8));
+      if (resp.statusCode == 200) {
+        final decoded = jsonDecode(resp.body);
+        if (decoded is Map<String, dynamic>) {
+          final remoteId = (decoded['google_web_client_id'] ?? '').toString().trim();
+          if (remoteId.isNotEmpty) {
+            return remoteId;
+          }
+        }
+      }
+    } catch (_) {
+      // Jatuh ke nilai compile-time bila endpoint config sedang tidak terjangkau
+    }
+    return ApiConfig.googleWebClientId.trim();
+  }
+
+  GoogleSignIn _getGoogleSignIn(String webClientId) {
+    if (_injectedGoogleSignIn && _googleSignInInstance != null) {
+      return _googleSignInInstance!;
+    }
+    if (_googleSignInInstance == null || _activeGoogleClientId != webClientId) {
+      _activeGoogleClientId = webClientId;
+      _googleSignInInstance = GoogleSignIn(
+        scopes: const ['email', 'profile'],
+        clientId: kIsWeb && webClientId.isNotEmpty ? webClientId : null,
+        serverClientId: !kIsWeb && webClientId.isNotEmpty ? webClientId : null,
+      );
+    }
     return _googleSignInInstance!;
   }
 
@@ -183,13 +208,14 @@ class AuthService {
 
   Future<AuthSessionResult> signInWithGoogle() async {
     try {
-      if (ApiConfig.googleWebClientId.trim().isEmpty) {
+      final webClientId = await _resolveGoogleWebClientId();
+      if (webClientId.isEmpty) {
         throw const ApiException(
-          'Login Google belum dikonfigurasi (GOOGLE_WEB_CLIENT_ID masih kosong). '
-          'Lihat panduan lengkap di file GOOGLE_LOGIN_SETUP.md atau masuk menggunakan Email & Kata Sandi.',
+          'Login Google belum dikonfigurasi pada server. '
+          'Silakan hubungi admin atau masuk menggunakan Email / Username & Kata Sandi.',
         );
       }
-      final account = await _getGoogleSignIn().signIn();
+      final account = await _getGoogleSignIn(webClientId).signIn();
       if (account == null) {
         throw const ApiException('Masuk dengan Google dibatalkan.');
       }
@@ -197,7 +223,7 @@ class AuthService {
       final idToken = auth.idToken;
       if (idToken == null || idToken.isEmpty) {
         throw const ApiException(
-          'Token Google tidak diterima. Pastikan GOOGLE_WEB_CLIENT_ID sudah dikonfigurasi.',
+          'Token Google tidak diterima. Pastikan Web Client ID Google aktif pada server.',
         );
       }
 

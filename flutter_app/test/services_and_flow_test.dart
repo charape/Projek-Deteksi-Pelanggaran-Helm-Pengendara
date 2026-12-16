@@ -383,6 +383,11 @@ void main() {
         ApiConfig.isBaseUrlMissingForRelease(releaseMode: false, overrideBaseUrl: ''),
         isFalse,
       );
+      expect(
+        ApiConfig.isBaseUrlMissingForRelease(releaseMode: true),
+        isFalse,
+      );
+      expect(ApiConfig.baseUrl, 'https://penilangan.ilhams.my.id');
       expect(const ReleaseConfigMissingScreen(), isNotNull);
     });
   });

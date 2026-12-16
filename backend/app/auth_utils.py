@@ -104,23 +104,32 @@ def decode_token(token: str, expected_type: str = "access") -> Dict[str, Any]:
 
 def verify_google_id_token(token_str: str) -> Dict[str, Any]:
     """Verifikasi ID Token Google asli menggunakan google.oauth2.id_token."""
-    if not settings.google_web_client_id:
+    allowed_ids = [
+        c.strip() for c in (settings.google_web_client_id or "").split(",") if c.strip()
+    ]
+    if not allowed_ids:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Login Google belum dikonfigurasi pada server.",
         )
-    try:
-        id_info = google_id_token.verify_oauth2_token(
-            token_str,
-            google_requests.Request(),
-            settings.google_web_client_id,
-        )
-    except Exception as exc:
-        logger.warning("Verifikasi Google ID Token gagal: %s", exc)
+    id_info = None
+    last_exc: Optional[Exception] = None
+    for client_id in allowed_ids:
+        try:
+            id_info = google_id_token.verify_oauth2_token(
+                token_str,
+                google_requests.Request(),
+                client_id,
+            )
+            break
+        except Exception as exc:
+            last_exc = exc
+    if id_info is None:
+        logger.warning("Verifikasi Google ID Token gagal: %s", last_exc)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Verifikasi akun Google gagal. Silakan coba masuk kembali.",
-        ) from exc
+        ) from last_exc
 
     email_verified = id_info.get("email_verified")
     if email_verified is not True and str(email_verified).lower() != "true":

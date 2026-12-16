@@ -9,9 +9,13 @@ import 'package:flutter/foundation.dart' show kIsWeb, kReleaseMode;
 class ApiConfig {
   ApiConfig._();
 
+  /// URL backend produksi default agar build APK otomatis (tanpa --dart-define)
+  /// tetap langsung terhubung ke server HTTPS CekHelm.
+  static const String defaultProdBaseUrl = 'https://penilangan.ilhams.my.id';
+
   static const String _envBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: '',
+    defaultValue: defaultProdBaseUrl,
   );
 
   static const String googleWebClientId = String.fromEnvironment(
@@ -28,7 +32,11 @@ class ApiConfig {
   }) {
     if (!releaseMode) return false;
     final val = (overrideBaseUrl ?? _envBaseUrl).trim();
-    return val.isEmpty || val.toUpperCase().contains('ISI_URL_BACKEND');
+    return val.isEmpty ||
+        val.toUpperCase().contains('ISI_URL_BACKEND') ||
+        val.contains('127.0.0.1') ||
+        val.contains('localhost') ||
+        val.contains('10.0.2.2');
   }
 
   /// True jika build release dijalankan tanpa `API_BASE_URL` publik yang valid.
