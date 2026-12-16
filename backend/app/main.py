@@ -2,16 +2,19 @@
 
 import io
 import logging
+import threading
 import time
 import uuid
 from contextlib import asynccontextmanager
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Tuple
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile, status
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Response, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
+from .association import associate_riders
 from .auth_utils import get_current_user
 from .config import settings, validate_security_settings
 from .database import cleanup_expired_detections, create_detection_record, init_db
@@ -23,7 +26,7 @@ from .routers import auth as auth_router
 from .routers import history as history_router
 from .routers import profile as profile_router
 from .routers import telegram as telegram_router
-from .schemas import DetectResponse, DetectionItem, HealthResponse
+from .schemas import DetectResponse, DetectionItem, HealthResponse, RiderSummary
 from .security import validate_and_read_image, verify_api_key
 
 logger = logging.getLogger(__name__)
@@ -34,11 +37,18 @@ init_db()
 
 ocr_service = PlateOCRService(languages=settings.ocr_language_list)
 detector_service = HelmetPlateDetector(ocr_service=ocr_service)
+_inference_semaphore = threading.Semaphore(max(1, settings.max_concurrent_inferences))
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     cleanup_expired_detections(settings.detection_retention_days)
+    # Muat model YOLO & EasyOCR saat startup agar permintaan pertama tidak lambat
+    try:
+        await run_in_threadpool(detector_service.load)
+        await run_in_threadpool(ocr_service.load)
+    except Exception as exc:
+        logger.warning("Gagal memuat model saat startup (akan dimuat lazy): %s", exc)
     yield
 
 
@@ -70,12 +80,25 @@ app.include_router(history_router.router)
 app.include_router(telegram_router.router)
 
 
+def _run_detection_bounded(raw_bytes: bytes) -> Tuple[List[DetectionItem], List[str], str, Dict[int, Dict[str, object]]]:
+    with _inference_semaphore:
+        detections, plate_numbers, helmet_status = detector_service.detect(raw_bytes)
+        ocr_meta = dict(getattr(detector_service, "last_ocr_meta", {}) or {})
+        return detections, plate_numbers, helmet_status, ocr_meta
+
+
 def _summarize_detections(
     detections: List[DetectionItem],
     plate_numbers: List[str],
     helmet_status: str,
+    ocr_meta: Optional[Dict[int, Dict[str, object]]] = None,
 ) -> Dict[str, Any]:
-    rider_count = sum(1 for d in detections if d.label == "rider")
+    riders, assoc_status, assoc_plate, assoc_region, assoc_violations = associate_riders(
+        detections,
+        ocr_meta,
+    )
+
+    rider_count = len(riders) if riders else sum(1 for d in detections if d.label == "rider")
     helmet_boxes = [d for d in detections if d.label == "with_helmet"]
     no_helmet_boxes = [d for d in detections if d.label == "without_helmet"]
     plate_boxes = [d for d in detections if d.label == "number_plate"]
@@ -85,20 +108,23 @@ def _summarize_detections(
     if rider_count == 0 and (helmet_count > 0 or without_helmet_count > 0):
         rider_count = helmet_count + without_helmet_count
 
-    helmet_detected = helmet_status == "with_helmet"
+    effective_status = assoc_status if riders else helmet_status
+    helmet_detected = effective_status == "with_helmet"
     helmet_conf_candidates = [d.confidence for d in (helmet_boxes + no_helmet_boxes)]
     helmet_confidence = round(max(helmet_conf_candidates), 4) if helmet_conf_candidates else 0.0
     plate_confidence = round(max((d.confidence for d in plate_boxes), default=0.0), 4)
 
     normalized_plates = [normalize_plate_number(p) for p in plate_numbers if normalize_plate_number(p)]
-    primary_plate = normalized_plates[0] if normalized_plates else ""
-    plate_region = get_plate_region(primary_plate) if primary_plate else ""
+    primary_plate = assoc_plate or (normalized_plates[0] if normalized_plates else "")
+    plate_region = assoc_region or (get_plate_region(primary_plate) if primary_plate else "")
 
     return {
+        "riders": riders,
+        "helmet_status": effective_status,
         "rider_count": rider_count,
         "helmet_count": helmet_count,
         "without_helmet_count": without_helmet_count,
-        "violations_count": without_helmet_count if without_helmet_count > 0 else (1 if helmet_status == "without_helmet" else 0),
+        "violations_count": assoc_violations,
         "helmet_detected": helmet_detected,
         "helmet_confidence": helmet_confidence,
         "plate_confidence": plate_confidence,
@@ -117,10 +143,46 @@ def _save_detection_image(raw_bytes: bytes) -> str:
     return filename
 
 
+async def _execute_detection_pipeline(
+    *,
+    file: UploadFile,
+    response: Response,
+    endpoint_label: str,
+) -> Tuple[bytes, int, int, Dict[str, Any], List[DetectionItem], float]:
+    """Alur bersama validasi gambar, inferensi non-blocking, dan ringkasan asosiasi."""
+    start = time.perf_counter()
+    raw_bytes, width, height = await validate_and_read_image(file)
+
+    try:
+        detections, plate_numbers, helmet_status, ocr_meta = await run_in_threadpool(
+            _run_detection_bounded,
+            raw_bytes,
+        )
+    except ValueError as exc:
+        logger.warning("Input gambar ditolak pada %s: %s", endpoint_label, exc)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Gambar tidak dapat diproses. Pastikan file merupakan gambar valid.",
+        ) from exc
+    except Exception as exc:
+        logger.exception("Kesalahan inferensi pada %s: %s", endpoint_label, exc)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Terjadi kesalahan internal saat memproses gambar.",
+        ) from exc
+
+    if detector_service.using_fallback_model:
+        response.headers["X-Model-Fallback"] = "true"
+
+    elapsed_ms = round((time.perf_counter() - start) * 1000.0, 2)
+    summary = _summarize_detections(detections, plate_numbers, helmet_status, ocr_meta)
+    return raw_bytes, width, height, summary, detections, elapsed_ms
+
+
 @app.get("/health", response_model=HealthResponse, tags=["System"])
 def health_check() -> HealthResponse:
     """Cek status kesiapan server, model YOLO, dan OCR."""
-    using_fallback = detector_service.model_source.startswith("fallback:")
+    using_fallback = detector_service.using_fallback_model
     return HealthResponse(
         status="degraded" if using_fallback else "ok",
         model_loaded=detector_service.is_loaded,
@@ -148,29 +210,11 @@ async def detect_helmet_and_plate(
         window_seconds=60,
     )
 
-    start = time.perf_counter()
-    raw_bytes, width, height = await validate_and_read_image(file)
-
-    try:
-        detections, plate_numbers, helmet_status = detector_service.detect(raw_bytes)
-    except ValueError as exc:
-        logger.warning("Input gambar ditolak pada /detect: %s", exc)
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Gambar tidak dapat diproses. Pastikan file merupakan gambar valid.",
-        ) from exc
-    except Exception as exc:
-        logger.exception("Kesalahan inferensi pada /detect: %s", exc)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Terjadi kesalahan internal saat memproses gambar.",
-        ) from exc
-
-    if detector_service.model_source.startswith("fallback:"):
-        response.headers["X-Model-Fallback"] = "true"
-
-    elapsed_ms = round((time.perf_counter() - start) * 1000.0, 2)
-    summary = _summarize_detections(detections, plate_numbers, helmet_status)
+    _, width, height, summary, detections, elapsed_ms = await _execute_detection_pipeline(
+        file=file,
+        response=response,
+        endpoint_label="/detect",
+    )
 
     return DetectResponse(
         status="success",
@@ -178,15 +222,16 @@ async def detect_helmet_and_plate(
         image_height=height,
         detections=detections,
         boxes=detections,
-        plate_numbers=plate_numbers,
+        riders=summary["riders"],
+        violations_count=summary["violations_count"],
+        plate_numbers=summary["plate_numbers"],
         plate_number=summary["plate_number"],
         plate_region=summary["plate_region"],
-        helmet_status=helmet_status,
+        helmet_status=summary["helmet_status"],
         helmet_detected=summary["helmet_detected"],
         rider_count=summary["rider_count"],
         helmet_count=summary["helmet_count"],
         without_helmet_count=summary["without_helmet_count"],
-        violations_count=summary["violations_count"],
         helmet_confidence=summary["helmet_confidence"],
         plate_confidence=summary["plate_confidence"],
         processing_time_ms=elapsed_ms,
@@ -199,7 +244,6 @@ async def detect_helmet_and_plate(
     tags=["Detection"],
 )
 async def detect_mobile_authenticated(
-    request: Request,
     response: Response,
     file: UploadFile = File(..., description="Foto pengendara dari kamera atau galeri HP"),
     location: str = Form(default="", description="Lokasi atau pos tugas pemeriksaan"),
@@ -214,32 +258,18 @@ async def detect_mobile_authenticated(
         window_seconds=60,
     )
 
-    start = time.perf_counter()
-    raw_bytes, width, height = await validate_and_read_image(file)
+    raw_bytes, width, height, summary, detections, elapsed_ms = await _execute_detection_pipeline(
+        file=file,
+        response=response,
+        endpoint_label="/api/v1/detect",
+    )
 
-    try:
-        detections, plate_numbers, helmet_status = detector_service.detect(raw_bytes)
-    except ValueError as exc:
-        logger.warning("Input gambar ditolak pada /api/v1/detect: %s", exc)
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Gambar tidak dapat diproses. Pastikan file merupakan gambar valid.",
-        ) from exc
-    except Exception as exc:
-        logger.exception("Kesalahan inferensi pada /api/v1/detect: %s", exc)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Terjadi kesalahan internal saat memproses gambar.",
-        ) from exc
-
-    if detector_service.model_source.startswith("fallback:"):
-        response.headers["X-Model-Fallback"] = "true"
-
-    elapsed_ms = round((time.perf_counter() - start) * 1000.0, 2)
-    summary = _summarize_detections(detections, plate_numbers, helmet_status)
     record_id = str(uuid.uuid4())
     image_filename = _save_detection_image(raw_bytes)
     image_url = f"/api/v1/history/{record_id}/image"
+    riders_serialized = [
+        r.model_dump() if isinstance(r, RiderSummary) else r for r in summary["riders"]
+    ]
 
     effective_location = location.strip() or current_user.get("location", "")
     record = create_detection_record(
@@ -250,7 +280,7 @@ async def detect_mobile_authenticated(
         image_filename=image_filename,
         image_width=width,
         image_height=height,
-        helmet_status=helmet_status,
+        helmet_status=summary["helmet_status"],
         helmet_detected=summary["helmet_detected"],
         rider_count=summary["rider_count"],
         helmet_count=summary["helmet_count"],
@@ -262,6 +292,7 @@ async def detect_mobile_authenticated(
         plate_confidence=summary["plate_confidence"],
         plate_numbers=summary["plate_numbers"],
         boxes=[d.model_dump() for d in detections],
+        riders=riders_serialized,
         location=effective_location,
         notes=notes,
         processing_time_ms=elapsed_ms,
@@ -275,15 +306,16 @@ async def detect_mobile_authenticated(
         image_height=height,
         detections=detections,
         boxes=detections,
+        riders=summary["riders"],
+        violations_count=summary["violations_count"],
         plate_numbers=summary["plate_numbers"],
         plate_number=summary["plate_number"],
         plate_region=summary["plate_region"],
-        helmet_status=helmet_status,
+        helmet_status=summary["helmet_status"],
         helmet_detected=summary["helmet_detected"],
         rider_count=summary["rider_count"],
         helmet_count=summary["helmet_count"],
         without_helmet_count=summary["without_helmet_count"],
-        violations_count=summary["violations_count"],
         helmet_confidence=summary["helmet_confidence"],
         plate_confidence=summary["plate_confidence"],
         location=effective_location,

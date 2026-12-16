@@ -132,6 +132,14 @@ void main() {
       PlateRegionHelper.getRegion('L 9999 ZZ'),
       'Surabaya',
     );
+    expect(
+      PlateRegionHelper.getRegion('BZ 1234 XY'),
+      'Wilayah Tidak Diketahui',
+    );
+    expect(
+      PlateRegionHelper.getRegion('DK 8899 AA'),
+      'Bali',
+    );
   });
 
   testWidgets(

@@ -65,6 +65,58 @@ class DetectionBox {
   }
 }
 
+class RiderPlateModel {
+  final String text;
+  final double ocrConfidence;
+  final bool valid;
+  final String region;
+
+  const RiderPlateModel({
+    this.text = '',
+    this.ocrConfidence = 0.0,
+    this.valid = false,
+    this.region = 'Wilayah Tidak Diketahui',
+  });
+
+  factory RiderPlateModel.fromJson(Map<String, dynamic> json) {
+    return RiderPlateModel(
+      text: (json['text'] ?? '').toString(),
+      ocrConfidence: (json['ocr_confidence'] as num?)?.toDouble() ?? 0.0,
+      valid: json['valid'] == true,
+      region: (json['region'] ?? 'Wilayah Tidak Diketahui').toString(),
+    );
+  }
+}
+
+class RiderSummaryModel {
+  final String helmetStatus;
+  final double helmetConfidence;
+  final RiderPlateModel? plate;
+  final String plateAssociation;
+
+  const RiderSummaryModel({
+    required this.helmetStatus,
+    this.helmetConfidence = 0.0,
+    this.plate,
+    this.plateAssociation = 'matched',
+  });
+
+  bool get isViolation => helmetStatus == 'without_helmet';
+  bool get isCompliant => helmetStatus == 'with_helmet';
+
+  factory RiderSummaryModel.fromJson(Map<String, dynamic> json) {
+    final rawPlate = json['plate'];
+    return RiderSummaryModel(
+      helmetStatus: (json['helmet_status'] ?? 'unknown').toString(),
+      helmetConfidence: (json['helmet_confidence'] as num?)?.toDouble() ?? 0.0,
+      plate: rawPlate is Map<String, dynamic>
+          ? RiderPlateModel.fromJson(rawPlate)
+          : null,
+      plateAssociation: (json['plate_association'] ?? 'matched').toString(),
+    );
+  }
+}
+
 class DetectionRecord {
   final String id;
   final String source;
@@ -82,6 +134,8 @@ class DetectionRecord {
   final double plateConfidence;
   final List<String> plateNumbers;
   final List<DetectionBox> boxes;
+  final List<RiderSummaryModel> riders;
+  final int violationsCount;
   final String location;
   final String notes;
   final double processingTimeMs;
@@ -104,6 +158,8 @@ class DetectionRecord {
     this.plateConfidence = 0.0,
     this.plateNumbers = const [],
     this.boxes = const [],
+    this.riders = const [],
+    this.violationsCount = 0,
     this.location = '',
     this.notes = '',
     this.processingTimeMs = 0.0,
@@ -123,6 +179,7 @@ class DetectionRecord {
     final rawBoxes = (json['boxes'] as List<dynamic>?) ??
         (json['detections'] as List<dynamic>?) ??
         const [];
+    final rawRiders = (json['riders'] as List<dynamic>?) ?? const [];
     final rawPlates = (json['plate_numbers'] as List<dynamic>?) ?? const [];
     final plates = rawPlates.map((e) => e.toString()).where((e) => e.isNotEmpty).toList();
     final plateNumber = (json['plate_number'] ?? (plates.isNotEmpty ? plates.first : '')).toString();
@@ -139,6 +196,7 @@ class DetectionRecord {
       riderCount: (json['rider_count'] as num?)?.toInt() ?? 0,
       helmetCount: (json['helmet_count'] as num?)?.toInt() ?? 0,
       withoutHelmetCount: (json['without_helmet_count'] as num?)?.toInt() ?? 0,
+      violationsCount: (json['violations_count'] as num?)?.toInt() ?? 0,
       helmetConfidence: (json['helmet_confidence'] as num?)?.toDouble() ?? 0.0,
       plateNumber: plateNumber,
       plateRegion: (json['plate_region'] ?? '').toString(),
@@ -147,6 +205,10 @@ class DetectionRecord {
       boxes: rawBoxes
           .whereType<Map<String, dynamic>>()
           .map(DetectionBox.fromJson)
+          .toList(),
+      riders: rawRiders
+          .whereType<Map<String, dynamic>>()
+          .map(RiderSummaryModel.fromJson)
           .toList(),
       location: (json['location'] ?? '').toString(),
       notes: (json['notes'] ?? '').toString(),
@@ -182,6 +244,8 @@ class DetectionRecord {
       plateConfidence: plateConfidence,
       plateNumbers: plateNumber != null ? (nextPlate.isNotEmpty ? [nextPlate] : []) : plateNumbers,
       boxes: boxes,
+      riders: riders,
+      violationsCount: violationsCount,
       location: location ?? this.location,
       notes: notes ?? this.notes,
       processingTimeMs: processingTimeMs,
