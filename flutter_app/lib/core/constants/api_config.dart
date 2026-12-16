@@ -1,10 +1,10 @@
 import 'dart:io' show Platform;
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, kReleaseMode;
 
 /// Konfigurasi koneksi API untuk aplikasi mobile Android & iOS.
 ///
 /// Nilai dapat dioverride saat build/run melalui `--dart-define`:
-/// - `--dart-define=API_BASE_URL=http://192.168.1.10:8000`
+/// - `--dart-define=API_BASE_URL=https://api.example.com`
 /// - `--dart-define=GOOGLE_WEB_CLIENT_ID=xxxx.apps.googleusercontent.com`
 class ApiConfig {
   ApiConfig._();
@@ -20,6 +20,19 @@ class ApiConfig {
   );
 
   static const Duration requestTimeout = Duration(seconds: 45);
+
+  /// Menilai apakah URL server tidak valid/kosong untuk mode release.
+  static bool isBaseUrlMissingForRelease({
+    bool releaseMode = kReleaseMode,
+    String? overrideBaseUrl,
+  }) {
+    if (!releaseMode) return false;
+    final val = (overrideBaseUrl ?? _envBaseUrl).trim();
+    return val.isEmpty || val.toUpperCase().contains('ISI_URL_BACKEND');
+  }
+
+  /// True jika build release dijalankan tanpa `API_BASE_URL` publik yang valid.
+  static bool get isReleaseBaseUrlMissing => isBaseUrlMissingForRelease();
 
   /// URL dasar server backend FastAPI.
   static String get baseUrl {

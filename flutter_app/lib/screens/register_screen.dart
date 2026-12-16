@@ -202,7 +202,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   textInputAction: TextInputAction.next,
                   decoration: InputDecoration(
                     labelText: 'Kata Sandi',
-                    hintText: 'Minimal 6 karakter',
+                    hintText: 'Minimal 8 karakter',
                     prefixIcon: const Icon(LucideIcons.lock),
                     suffixIcon: IconButton(
                       onPressed: () {
@@ -216,8 +216,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                   ),
                   validator: (v) {
-                    if ((v ?? '').length < 6) {
-                      return 'Kata sandi minimal 6 karakter';
+                    if ((v ?? '').length < 8) {
+                      return 'Kata sandi minimal 8 karakter';
                     }
                     return null;
                   },

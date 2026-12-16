@@ -1,8 +1,9 @@
-"""Router riwayat pemeriksaan, koreksi plat nomor, penghapusan, dan statistik Beranda."""
+"""Router riwayat pemeriksaan, akses foto privat, koreksi plat, hapus, dan statistik."""
 
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import FileResponse
 
 from ..auth_utils import get_current_user
 from ..config import settings
@@ -36,12 +37,14 @@ def _to_history_response(rec: Dict[str, Any]) -> HistoryItemResponse:
         rider_count=int(rec.get("rider_count", 0)),
         helmet_count=int(rec.get("helmet_count", 0)),
         without_helmet_count=int(rec.get("without_helmet_count", 0)),
+        violations_count=int(rec.get("violations_count", 0)),
         helmet_confidence=float(rec.get("helmet_confidence", 0.0)),
         plate_number=rec.get("plate_number", ""),
         plate_region=rec.get("plate_region", ""),
         plate_confidence=float(rec.get("plate_confidence", 0.0)),
         plate_numbers=rec.get("plate_numbers", []),
         boxes=rec.get("boxes", []),
+        riders=rec.get("riders", []),
         location=rec.get("location", ""),
         notes=rec.get("notes", ""),
         processing_time_ms=float(rec.get("processing_time_ms", 0.0)),
@@ -91,6 +94,39 @@ def get_history_detail(
     return _to_history_response(rec)
 
 
+@router.get("/history/{record_id}/image")
+def get_history_image(
+    record_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> FileResponse:
+    """Layani foto deteksi secara privat hanya untuk pemilik rekaman terautentikasi."""
+    rec = get_detection_by_id(record_id, user_id=current_user["id"])
+    if not rec:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Foto riwayat tidak ditemukan.",
+        )
+
+    filename = (rec.get("image_filename") or "").strip()
+    if not filename and (rec.get("image_url") or "").startswith("/uploads/detections/"):
+        filename = rec["image_url"].rsplit("/", 1)[-1]
+    if not filename:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Berkas foto tidak tersedia.",
+        )
+
+    file_path = (settings.detections_upload_dir / filename).resolve()
+    base_dir = settings.detections_upload_dir.resolve()
+    if base_dir not in file_path.parents or not file_path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Berkas foto tidak ditemukan.",
+        )
+
+    return FileResponse(path=file_path, media_type="image/jpeg")
+
+
 @router.patch("/history/{record_id}", response_model=HistoryItemResponse)
 def patch_history(
     record_id: str,
@@ -125,7 +161,7 @@ def delete_history(
     record_id: str,
     current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> Dict[str, str]:
-    """Hapus satu catatan riwayat pemeriksaan."""
+    """Hapus satu catatan riwayat pemeriksaan beserta file fotonya."""
     existing = get_detection_by_id(record_id, user_id=current_user["id"])
     if not existing:
         raise HTTPException(
@@ -140,9 +176,11 @@ def delete_history(
             detail="Gagal menghapus data riwayat.",
         )
 
-    image_url = existing.get("image_url", "")
-    if image_url.startswith("/uploads/detections/"):
-        file_path = settings.detections_upload_dir / image_url.rsplit("/", 1)[-1]
+    filename = (existing.get("image_filename") or "").strip()
+    if not filename and (existing.get("image_url") or "").startswith("/uploads/detections/"):
+        filename = existing["image_url"].rsplit("/", 1)[-1]
+    if filename:
+        file_path = settings.detections_upload_dir / filename
         if file_path.exists():
             file_path.unlink(missing_ok=True)
 

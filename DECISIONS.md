@@ -6,10 +6,10 @@ Dokumen ini mencatat keputusan arsitektur, keterbatasan platform, hasil pengujia
 
 ## 1. Keputusan Teknis
 
-### A. Paket Ikon (`lucide-react` vs Flutter/Dart)
-- Permintaan menyebut `npm install lucide-react` untuk diimpor ke file `.dart` di `flutter_app/`.
-- **`lucide-react` adalah paket npm khusus React (JavaScript/TypeScript)** sehingga tidak dapat diimpor atau dikompilasi di proyek Dart/Flutter.
-- Untuk menjaga kompatibilitas penuh dengan Flutter (`flutter_app/pubspec.yaml`), ikon bawaan Material (`Icons.*`) dipertahankan pada seluruh komponen agar tidak menimbulkan konflik dependensi. Jika ingin beralih ke ikon Lucide di Flutter di masa depan, paket Dart yang sesuai adalah `lucide_icons_flutter` (melalui `pubspec.yaml`), bukan `lucide-react`.
+### A. Paket Ikon (`lucide-react` vs `lucide_icons_flutter` + `HelmetIcon`)
+- Permintaan awal sempat menyebut `npm install lucide-react` untuk file `.dart` di `flutter_app/`.
+- **`lucide-react` adalah paket npm khusus React (JavaScript/TypeScript)** sehingga tidak dapat diimpor di proyek Dart/Flutter.
+- Sebagai solusi native Flutter, `flutter_app/pubspec.yaml` kini menggunakan paket **`lucide_icons_flutter`** untuk ikon UI umum dan widget kustom **`HelmetIcon`** (`flutter_app/lib/widgets/helmet_icon.dart`) berbasis SVG (`assets/icons/helmet.svg`), serta **`flutter_launcher_icons`** untuk menghasilkan ikon peluncur Android dari aset yang sama.
 
 ### B. Perbaikan Fitur Kamera (`flutter_app/`)
 1. **Android & iOS**:
@@ -67,3 +67,68 @@ Dokumen ini mencatat keputusan arsitektur, keterbatasan platform, hasil pengujia
    - Token bot telah dikirim secara terbuka pada percakapan ini. Setelah selesai menguji, **segera cabut & buat ulang token melalui `@BotFather` (`/revoke`)**, lalu perbarui `TELEGRAM_BOT_TOKEN` di `telegram_bot/.env`.
 5. **Uji Login Google Asli**:
    - Ikuti langkah di `GOOGLE_LOGIN_SETUP.md` untuk mengisi `GOOGLE_WEB_CLIENT_ID` di `backend/.env` dan `--dart-define=GOOGLE_WEB_CLIENT_ID=...` saat menjalankan Flutter.
+
+---
+
+## 4. Ringkasan Audit, Perbaikan Menyeluruh, & Gerbang Rilis (Fase 0–9)
+
+### 4.1 Daftar Perubahan per Fase & Commit
+| Fase | Ringkasan Perubahan | Commit |
+|---|---|---|
+| **Fase 0** | Inisialisasi Git (`main` + tag `backup-sebelum-perbaikan`), backup `.env` (`*.env.bak-20261216`), dan cabang `chore/perbaikan-menyeluruh`. | `5c86b98` |
+| **Fase 1** | Validasi secret wajib di `backend/app/config.py` & `telegram_bot/bot.py`, hapus token literal dari dokumen, pembaruan `APP_DOWNLOAD_URL`, hapus `.env.example` (menjaga `.env` lokal tetap utuh). | `165e21e` |
+| **Fase 2** | Hardening Apple/Google Sign-In, reset kata sandi 2 langkah + SMTP, rotasi refresh token berbasis `jti` + `/logout`, rate limiter `429 Retry-After`, kebijakan sandi 8 karakter, kunci `role` di profil, CORS dari env, gambar riwayat privat `/api/v1/history/{id}/image`. | `dd8e434` |
+| **Fase 3** | Asosiasi spasial `rider <-> helm <-> plat` (prioritas pelanggar boncengan), normalisasi & koreksi OCR TNKB, parity wilayah plat (`BZ` -> Tidak Diketahui), `run_in_threadpool` + semaphore + preload startup, `/health` `degraded` + `X-Model-Fallback`. | `7d19492` |
+| **Fase 4** | Evaluasi per kelas pada split `valid`/`test` (`training/evaluate.py`, `EVALUATION.md`), skrip & template OCR (`evaluate_ocr.py`, `ocr_labels.csv`), kebijakan kandidat terbaik di `train_yolo.py`, `dataset/README.md`, `export_tflite.py`. | `e46f069` |
+| **Fase 5** | Release keystore + `key.properties` + `build.gradle.kts` fail-loud signing, samakan `namespace = "id.cekhelm.mobile"` + `MainActivity.kt`, pindahkan `usesCleartextTraffic` ke debug, `dart_defines.example.json` & startup release URL guard, `flutter_launcher_icons`, retry jaringan UI, `GOOGLE_LOGIN_SETUP.md`, tes tambahan, dan `docs/APK_READINESS_REPORT.md`. | `da28236` |
+| **Fase 6** | `backend/Dockerfile`, `docker-compose.yml`, `.dockerignore`, pin dependensi + `backend/requirements.lock`, `.github/workflows/ci.yml`, `SECURITY.md`, `integration_tests/benchmark_real.py`, pembaruan `README.md` & `test_report.md`, hapus `.github/modernize/`. | `cda1d29` |
+| **Fase 7–9** | Evaluasi gerbang build APK, persiapan remote GitHub, serta pengecekan prasyarat deploy bot Telegram (berhenti di gerbang prasyarat sesuai aturan keras; lihat detail di bawah). | *(commit laporan)* |
+
+### 4.2 Hasil Pengujian Terbaru
+- **Backend FastAPI (`cd backend && python -m pytest tests -v`)**: **16/16 PASSED** (0 failed, 0 skipped).
+- **Bot Telegram (`cd telegram_bot && python -m pytest tests -v`)**: **6/6 PASSED** + lolos verifikasi `ast.parse` `bot.py`.
+- **Flutter Analyze (`cd flutter_app && flutter analyze --no-pub`)**: **0 issues found** (0 error, 0 warning, 0 info).
+- **Flutter Test (`cd flutter_app && flutter test --no-pub`)**: **15/15 PASSED** (`widget_test.dart` 5 + `services_and_flow_test.dart` 10).
+- **Flutter Build APK (`flutter build apk --debug`)**: **GAGAL (Blocker Lingkungan)** — `[!] No Android SDK found. Try setting the ANDROID_HOME environment variable.`
+- **Benchmark Latensi Nyata (`integration_tests/benchmark_real.py`)**: belum dijalankan secara terpisah; laporan E2E `integration_tests/test_report.md` secara eksplisit memakai `_MockDetector`.
+
+### 4.3 Ringkasan `docs/APK_READINESS_REPORT.md`
+- **PASS**: Analisis statis (0 issues) & 15/15 tes Flutter, konfigurasi manifest/izin Android, release keystore (`cekhelm-release.jks`) & signing Gradle fail-loud, `namespace = id.cekhelm.mobile`, pemisahan cleartext hanya di debug, guard `API_BASE_URL` release, ikon `flutter_launcher_icons`, serta penanganan error jaringan UI.
+- **FAIL (Blocker)**: Android SDK tidak terpasang pada mesin (`[X] Android toolchain`), sehingga `flutter build apk --debug` gagal dan APK release tidak dibangun pada Fase 7.
+- **TIDAK DAPAT DIUJI OTOMATIS**: Uji fungsional end-to-end di emulator/HP fisik.
+
+### 4.4 Ringkasan Metrik Model (`training/EVALUATION.md`, `imgsz=416`)
+- **Valid (`24` gambar)**: Mean Precision `0.9705`, Recall `0.8733`, mAP@0.50 `0.9526`, mAP@0.50:0.95 `0.7507`.
+- **Test (`14` gambar)**: Mean Precision `0.9173`, Recall `0.8770`, mAP@0.50 `0.9249`, mAP@0.50:0.95 `0.7072` (`rider`: `0.9236`, `with_helmet`: `0.7947`, `without_helmet`: `1.0000`, `number_plate`: `0.9814` pada mAP@0.50).
+- **Peringatan**: Data uji hanya **14 gambar** dan berasal dari dataset luar negeri; nilai ini masih optimistis dan memerlukan foto lapangan Indonesia serta evaluasi OCR (`ocr_labels.csv`) sebelum klaim performa lapangan.
+
+### 4.5 Status Gerbang Fase 7, Fase 8, dan Fase 9
+- **Fase 7 (Build APK Release — BERHENTI DI GERBANG 7.1)**:
+  - `API_BASE_URL` backend HTTPS publik belum diisi oleh pengguna, dan Android SDK belum terpasang (`[!] No Android SDK found`). Oleh karena itu APK `CekHelm-v1.0.0.apk` **tidak dibangun** di mesin ini.
+  - **Sertifikat Keystore Release (Publik)**:
+    - Alias: `cekhelm`
+    - SHA-1: `30:6D:AC:78:B9:17:A5:2A:9C:BB:FD:6D:78:03:D6:70:61:26:B4:26`
+    - SHA-256: `4B:2C:E1:1D:39:98:CD:DD:51:E9:6D:44:5F:CA:49:CF:59:EF:4C:CA:EF:0B:95:1D:8D:AE:C2:90:AB:40:5B:F6`
+- **Fase 8 (GitHub & GitHub Releases)**:
+  - Pindai rahasia bersih: `backend/.env`, `telegram_bot/.env`, `key.properties`, dan `cekhelm-release.jks` semuanya terabaikan oleh `.gitignore` (`git grep` pola token bot: 0 hasil). File `.env` lokal tetap utuh.
+  - `gh` CLI belum terpasang dan artefak APK belum tersedia, sehingga `gh release create v1.0.0` belum dapat dibuat sampai APK selesai dibangun di mesin ber-Android SDK.
+- **Fase 9 (Deploy Bot Telegram ke Panel — BERHENTI DI GERBANG 9.0)**:
+  - Verifikasi lokal Fase 9.1 selesai (`ast.parse` `bot.py` & 6/6 `pytest telegram_bot` lulus; `telegram_bot/.env.example` dihapus sementara `telegram_bot/.env` lokal tetap ada).
+  - Deploy ke panel (`9.2–9.4`) berhenti di gerbang 9.0 karena `secrets.local.env` berisi `PTLC_API_KEY` belum ada dan `BACKEND_BASE_URL` di `telegram_bot/.env` masih `http://127.0.0.1:8000` (server panel eksternal tidak dapat mengakses localhost PC Anda).
+
+---
+
+## 5. Lampiran A — Tindakan Manual untuk Pengguna
+
+1. **Cabut token bot lama** di `@BotFather` (`/revoke`), lalu perbarui `TELEGRAM_BOT_TOKEN` di `telegram_bot/.env` (lokal & server panel).
+2. **Siapkan URL backend publik HTTPS** (VPS/hosting/tunnel) dan jalankan backend (`docker compose up -d --build` atau `uvicorn`), lalu pastikan `GET https://<domain-anda>/health` merespons `status: ok`.
+3. **Pasang Android SDK (Platform 35 & Build Tools)** melalui Android Studio SDK Manager (`flutter doctor` Android hijau), isi `flutter_app/dart_defines.release.json`, lalu jalankan:
+   `flutter build apk --release --dart-define-from-file=dart_defines.release.json`
+4. **Buat OAuth Client ID bertipe Android** di Google Cloud Console untuk package `id.cekhelm.mobile` dengan **SHA-1 keystore release** (`30:6D:AC:78:B9:17:A5:2A:9C:BB:FD:6D:78:03:D6:70:61:26:B4:26`) dan **SHA-1 debug** lokal.
+5. **Konfigurasi OAuth Consent Screen**: tambahkan akun uji pada mode *Testing* atau publikasikan aplikasi ke *In production*.
+6. **Cadangkan keystore & password** (`flutter_app/android/app/cekhelm-release.jks` dan `flutter_app/android/key.properties`) di tempat aman di luar repositori.
+7. **Opsional Apple & SMTP**: isi `APPLE_CLIENT_ID` di `backend/.env` jika mengaktifkan Apple Sign-In iOS, dan isi konfigurasi SMTP (`SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`) agar email kode reset sandi terkirim otomatis.
+8. **Lengkapi data uji & OCR**: isi kolom ground-truth di `training/ocr_labels.csv` (~30 sampel) lalu jalankan `python training/evaluate_ocr.py`, serta tambahkan foto lapangan Indonesia (siang, malam, hujan, boncengan) untuk pelatihan ulang yang lebih representatif.
+9. **Tentukan lisensi repositori** (mis. MIT / Apache-2.0 / Proprietary) di file `LICENSE`.
+10. **Deploy Bot ke Panel Pterodactyl (Fase 9)**: buat `secrets.local.env` berisi `PTLC_API_KEY=<kunci-baru>` (lalu rotasi kunci lama setelah selesai deploy), ubah `BACKEND_BASE_URL` di `telegram_bot/.env` ke URL backend publik Anda, lalu unggah `bot.py`, `annotator.py`, `keyboards.py`, `requirements.txt`, dan salinan `.env`. Jika `gh` belum login, jalankan `gh auth login` sebelum membuat GitHub Release `v1.0.0`. Pastikan arsip zip lama yang berisi `.env`, `app.db`, dan token tidak dibagikan ke pihak lain.
+

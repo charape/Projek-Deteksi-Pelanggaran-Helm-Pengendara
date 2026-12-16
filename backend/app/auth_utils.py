@@ -1,6 +1,11 @@
-"""Utilitas autentikasi JWT, hashing bcrypt, verifikasi Google OAuth 2.0, dan Apple Sign-In."""
+"""Utilitas autentikasi JWT, hashing bcrypt, verifikasi Google/Apple, dan email reset sandi."""
 
+import hashlib
+import logging
+import smtplib
+import uuid
 from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
 from typing import Any, Dict, Optional
 
 import bcrypt
@@ -12,7 +17,9 @@ from google.oauth2 import id_token as google_id_token
 from jwt import PyJWKClient
 
 from .config import settings
-from .database import get_user_by_id
+from .database import get_user_by_id, save_refresh_token
+
+logger = logging.getLogger(__name__)
 
 bearer_scheme = HTTPBearer(auto_error=False)
 APPLE_JWKS_URL = "https://appleid.apple.com/auth/keys"
@@ -35,6 +42,12 @@ def verify_password(plain_password: str, password_hash: Optional[str]) -> bool:
         return False
 
 
+def hash_reset_code(code: str) -> str:
+    """Hash kode reset kata sandi dengan SHA-256 + secret backend."""
+    raw = f"{settings.jwt_secret_key}:{code.strip().upper()}".encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
 def create_access_token(user_id: str, email: str) -> str:
     expire = datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_expire_minutes)
     payload = {
@@ -49,13 +62,16 @@ def create_access_token(user_id: str, email: str) -> str:
 
 def create_refresh_token(user_id: str, email: str) -> str:
     expire = datetime.now(timezone.utc) + timedelta(days=settings.refresh_token_expire_days)
+    jti = str(uuid.uuid4())
     payload = {
         "sub": user_id,
         "email": email,
+        "jti": jti,
         "type": "refresh",
         "exp": expire,
         "iat": datetime.now(timezone.utc),
     }
+    save_refresh_token(jti=jti, user_id=user_id, expires_at=expire.isoformat())
     return jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
 
 
@@ -72,6 +88,7 @@ def decode_token(token: str, expected_type: str = "access") -> Dict[str, Any]:
             detail="Sesi Anda telah berakhir. Silakan masuk kembali.",
         ) from exc
     except jwt.InvalidTokenError as exc:
+        logger.warning("Token JWT tidak valid: %s", exc)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token autentikasi tidak valid.",
@@ -90,7 +107,7 @@ def verify_google_id_token(token_str: str) -> Dict[str, Any]:
     if not settings.google_web_client_id:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="GOOGLE_WEB_CLIENT_ID belum dikonfigurasi pada backend/.env.",
+            detail="Login Google belum dikonfigurasi pada server.",
         )
     try:
         id_info = google_id_token.verify_oauth2_token(
@@ -99,40 +116,83 @@ def verify_google_id_token(token_str: str) -> Dict[str, Any]:
             settings.google_web_client_id,
         )
     except Exception as exc:
+        logger.warning("Verifikasi Google ID Token gagal: %s", exc)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Verifikasi token Google gagal: {exc}",
+            detail="Verifikasi akun Google gagal. Silakan coba masuk kembali.",
         ) from exc
 
-    if not id_info.get("email"):
+    email_verified = id_info.get("email_verified")
+    if email_verified is not True and str(email_verified).lower() != "true":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Alamat email Google belum terverifikasi.",
+        )
+
+    if not id_info.get("email") or not id_info.get("sub"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Akun Google tidak menyertakan alamat email.",
+            detail="Data akun Google tidak lengkap.",
         )
     return dict(id_info)
 
 
 def verify_apple_identity_token(identity_token: str) -> Dict[str, Any]:
-    """Verifikasi Apple Identity Token (RS256) menggunakan JWKS resmi Apple."""
+    """Verifikasi Apple Identity Token (RS256) dengan aud wajib sesuai APPLE_CLIENT_ID."""
+    if not settings.apple_client_id:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Login Apple belum dikonfigurasi pada server (APPLE_CLIENT_ID kosong).",
+        )
     try:
         jwk_client = PyJWKClient(APPLE_JWKS_URL)
         signing_key = jwk_client.get_signing_key_from_jwt(identity_token)
-        decode_kwargs: Dict[str, Any] = {
-            "algorithms": ["RS256"],
-            "issuer": "https://appleid.apple.com",
-        }
-        if settings.apple_client_id:
-            decode_kwargs["audience"] = settings.apple_client_id
-        else:
-            decode_kwargs["options"] = {"verify_aud": False}
-
-        claims = jwt.decode(identity_token, signing_key.key, **decode_kwargs)
+        claims = jwt.decode(
+            identity_token,
+            signing_key.key,
+            algorithms=["RS256"],
+            issuer="https://appleid.apple.com",
+            audience=settings.apple_client_id,
+        )
         return dict(claims)
     except Exception as exc:
+        logger.warning("Verifikasi Apple Identity Token gagal: %s", exc)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Verifikasi Apple Identity Token gagal: {exc}",
+            detail="Verifikasi akun Apple gagal. Silakan coba masuk kembali.",
         ) from exc
+
+
+def send_reset_code_email(recipient_email: str, code: str) -> bool:
+    """Kirim kode reset kata sandi lewat SMTP STARTTLS jika dikonfigurasi."""
+    if not settings.smtp_host.strip():
+        logger.warning(
+            "SMTP_HOST belum dikonfigurasi; email kode reset kata sandi untuk %s tidak dikirim.",
+            recipient_email,
+        )
+        return False
+
+    msg = EmailMessage()
+    msg["Subject"] = "Kode Reset Kata Sandi - CekHelm"
+    msg["From"] = settings.smtp_from.strip() or settings.smtp_user.strip() or "noreply@cekhelm.local"
+    msg["To"] = recipient_email
+    msg.set_content(
+        "Halo,\n\n"
+        f"Kode pengaturan ulang kata sandi akun CekHelm Anda adalah: {code}\n"
+        "Kode ini berlaku selama 30 menit dan hanya dapat digunakan satu kali.\n\n"
+        "Jika Anda tidak meminta pengaturan ulang kata sandi, abaikan email ini."
+    )
+
+    try:
+        with smtplib.SMTP(settings.smtp_host.strip(), settings.smtp_port, timeout=15) as server:
+            server.starttls()
+            if settings.smtp_user.strip():
+                server.login(settings.smtp_user.strip(), settings.smtp_password)
+            server.send_message(msg)
+        return True
+    except Exception as exc:
+        logger.error("Gagal mengirim email reset kata sandi via SMTP: %s", exc)
+        return False
 
 
 def get_current_user(

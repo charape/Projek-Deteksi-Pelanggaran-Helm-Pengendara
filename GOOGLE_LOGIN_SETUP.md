@@ -63,19 +63,19 @@
      ```
      *(Nilai Web Client ID yang sama dipakai sebagai `serverClientId` untuk verifikasi ID Token di backend).*
 
-8. **(Opsional — Khusus Android) Tambahkan Android OAuth Client ID dengan SHA-1**
-   - Alur verifikasi backend yang sudah ada **tidak mewajibkan** `google-services.json`, cukup `serverClientId` (Web Client ID) di atas.
-   - Namun, jika Anda ingin pengalaman native Android yang lebih mulus, ambil sidik jari **SHA-1** debug dari folder `flutter_app/android`:
+8. **(Wajib — Khusus Android) Tambahkan Android OAuth Client ID dengan SHA-1**
+   - Pada Android, plugin `google_sign_in` membutuhkan OAuth 2.0 Client ID bertipe **Android** yang cocok dengan **package name** dan **SHA-1 keystore** aplikasi, selain `GOOGLE_WEB_CLIENT_ID` yang tetap dipakai sebagai `serverClientId` untuk verifikasi ID Token di backend. Tanpa Client ID Android tersebut, login Google di APK Android akan gagal dengan error **`ApiException: 10`** (DEVELOPER_ERROR).
+   - Catatan tambahan: jika **OAuth consent screen** masih berstatus **Testing**, hanya akun Google yang didaftarkan pada daftar **Test users** yang dapat masuk. Untuk publikasi luas, publikasikan status consent screen ke **In production**.
+   - Ambil sidik jari **SHA-1** untuk **keystore release** (`flutter_app/android/app/cekhelm-release.jks`) menggunakan `keytool -list -v` (nilai SHA-1 & SHA-256 sertifikat rilis juga tercatat pada Lampiran A / `docs/APK_READINESS_REPORT.md`), serta **SHA-1 debug** untuk pengembangan lokal:
      ```bash
      cd flutter_app/android
      ./gradlew signingReport
      ```
      *(Di Windows PowerShell: `.\gradlew.bat signingReport`)*
-   - Salin nilai `SHA1` dari varian `debug`.
-   - Di Google Cloud Console → **Create Credentials → OAuth client ID → Android**, masukkan:
+   - Di Google Cloud Console → **Create Credentials → OAuth client ID → Android**, buat Client ID untuk:
      - **Package name**: `id.cekhelm.mobile`
-     - **SHA-1 certificate fingerprint**: nilai SHA-1 yang baru disalin.
-   - `[screenshot: Output terminal signingReport dan form Android OAuth Client ID]`
+     - **SHA-1 certificate fingerprint**: nilai SHA-1 keystore **release** (dan buat entri terpisah dengan SHA-1 **debug** untuk pengujian lokal).
+   - `[screenshot: Output terminal keytool / signingReport dan form Android OAuth Client ID]`
 
 9. **Uji Login Google End-to-End**
    - Jalankan backend (`uvicorn app.main:app --reload`) dan aplikasi Flutter.

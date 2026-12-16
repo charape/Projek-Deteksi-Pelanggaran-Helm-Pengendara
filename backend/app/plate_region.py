@@ -1,4 +1,4 @@
-"""Pemetaan kode wilayah TNKB (Tanda Nomor Kendaraan Bermotor) Indonesia."""
+"""Pemetaan kode wilayah TNKB (Tanda Nomor Kendaraan Bermotor) Indonesia sesuai daftar resmi Polri."""
 
 import re
 from typing import Dict, Optional
@@ -61,8 +61,8 @@ TNKB_REGION_MAP: Dict[str, str] = {
     "DN": "Sulawesi Tengah",
     "DT": "Sulawesi Tenggara",
     "DD": "Sulawesi Selatan (Makassar, Gowa, Maros, Takalar)",
-    "DP": "Sulawesi Selatan Bagian Utara (Parepare, Barru, Pinrang, Luwu)",
-    "DW": "Sulawesi Selatan Bagian Tengah (Bone, Soppeng, Wajo, Sinjai)",
+    "DP": "Sulawesi Selatan Bagian Utara",
+    "DW": "Sulawesi Selatan Bagian Tengah",
     "DC": "Sulawesi Barat",
     # Maluku & Papua
     "DE": "Maluku",
@@ -93,12 +93,8 @@ def extract_plate_prefix(plate_number: Optional[str]) -> str:
 
 
 def get_plate_region(plate_number: Optional[str]) -> str:
-    """Kembalikan nama wilayah TNKB Indonesia berdasarkan kode plat, atau 'Wilayah Tidak Diketahui'."""
+    """Kembalikan nama wilayah TNKB Indonesia; kode tak dikenal mengembalikan Wilayah Tidak Diketahui."""
     prefix = extract_plate_prefix(plate_number)
     if not prefix:
         return "Wilayah Tidak Diketahui"
-    if prefix in TNKB_REGION_MAP:
-        return TNKB_REGION_MAP[prefix]
-    if len(prefix) == 2 and prefix[0] in TNKB_REGION_MAP:
-        return TNKB_REGION_MAP[prefix[0]]
-    return "Wilayah Tidak Diketahui"
+    return TNKB_REGION_MAP.get(prefix, "Wilayah Tidak Diketahui")

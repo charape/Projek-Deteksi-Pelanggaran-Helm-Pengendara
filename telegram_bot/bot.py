@@ -34,14 +34,16 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
-BACKEND_BASE_URL = os.getenv("BACKEND_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
-BACKEND_API_KEY = os.getenv("BACKEND_API_KEY", "rahasia-deteksi-helm-2026")
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+BACKEND_BASE_URL = (
+    os.getenv("BACKEND_BASE_URL") or os.getenv("BACKEND_URL") or "http://127.0.0.1:8000"
+).rstrip("/")
+BACKEND_API_KEY = os.getenv("BACKEND_API_KEY", "").strip()
 REQUEST_TIMEOUT = float(os.getenv("REQUEST_TIMEOUT_SECONDS", "30"))
 APP_DOWNLOAD_URL = os.getenv(
     "APP_DOWNLOAD_URL",
-    "https://github.com/contoh/cekhelm-app/releases",
-)
+    "https://github.com/charape/Projek-Deteksi-Pelanggaran-Helm-Pengendara/releases",
+).strip()
 
 # State ringan in-memory per-chat untuk pengaturan & prompt tunggu foto
 CHAT_SETTINGS: Dict[int, Dict[str, Any]] = {}
@@ -504,12 +506,23 @@ async def handle_non_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     )
 
 
-def main() -> None:
+def validate_bot_config() -> None:
+    """Pastikan token bot dan API key backend terisi dengan nilai yang valid."""
     if not TELEGRAM_BOT_TOKEN or "GANTI_DENGAN_TOKEN" in TELEGRAM_BOT_TOKEN:
         raise RuntimeError(
-            "TELEGRAM_BOT_TOKEN belum dikonfigurasi. Salin telegram_bot/.env.example ke "
-            "telegram_bot/.env lalu isi token dari @BotFather."
+            "TELEGRAM_BOT_TOKEN belum dikonfigurasi pada telegram_bot/.env."
         )
+    if not BACKEND_API_KEY or BACKEND_API_KEY in {
+        "rahasia-deteksi-helm-2026",
+        "ganti-dengan-api-key",
+    }:
+        raise RuntimeError(
+            "BACKEND_API_KEY belum dikonfigurasi atau masih memakai nilai default berbahaya."
+        )
+
+
+def main() -> None:
+    validate_bot_config()
 
     app = Application.builder().token(TELEGRAM_BOT_TOKEN).post_init(post_init).build()
     app.add_handler(CommandHandler(["start", "menu"], start_or_menu_command))

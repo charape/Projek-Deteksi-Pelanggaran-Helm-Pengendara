@@ -1,14 +1,19 @@
-"""Penyimpanan SQLite ringan untuk pengguna, riwayat pemeriksaan, dan reset kata sandi."""
+"""Penyimpanan SQLite dengan migrasi skema berurutan, refresh token, dan riwayat."""
 
 import json
+import logging
 import sqlite3
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Generator, List, Optional
 
 from .config import settings
+
+logger = logging.getLogger(__name__)
+
+LATEST_SCHEMA_VERSION = 2
 
 
 def utc_now_iso() -> str:
@@ -36,8 +41,68 @@ def get_db() -> Generator[sqlite3.Connection, None, None]:
         conn.close()
 
 
+def _table_columns(conn: sqlite3.Connection, table_name: str) -> set:
+    rows = conn.execute(f"PRAGMA table_info({table_name})").fetchall()
+    return {r["name"] for r in rows}
+
+
+def _apply_migrations(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS schema_version (
+            version INTEGER PRIMARY KEY,
+            applied_at TEXT NOT NULL
+        );
+        """
+    )
+    row = conn.execute("SELECT COALESCE(MAX(version), 0) AS v FROM schema_version").fetchone()
+    current_version = int(row["v"] or 0)
+
+    if current_version < 1:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS refresh_tokens (
+                jti TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                revoked_at TEXT DEFAULT NULL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user
+                ON refresh_tokens(user_id);
+            """
+        )
+        reset_cols = _table_columns(conn, "password_resets")
+        if "code_hash" not in reset_cols:
+            conn.execute("ALTER TABLE password_resets ADD COLUMN code_hash TEXT NOT NULL DEFAULT '';")
+        if "attempts" not in reset_cols:
+            conn.execute("ALTER TABLE password_resets ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;")
+
+        conn.execute(
+            "INSERT OR IGNORE INTO schema_version (version, applied_at) VALUES (1, ?)",
+            (utc_now_iso(),),
+        )
+        current_version = 1
+
+    if current_version < 2:
+        det_cols = _table_columns(conn, "detections")
+        if "image_filename" not in det_cols:
+            conn.execute("ALTER TABLE detections ADD COLUMN image_filename TEXT NOT NULL DEFAULT '';")
+        if "riders_json" not in det_cols:
+            conn.execute("ALTER TABLE detections ADD COLUMN riders_json TEXT NOT NULL DEFAULT '[]';")
+        if "violations_count" not in det_cols:
+            conn.execute("ALTER TABLE detections ADD COLUMN violations_count INTEGER NOT NULL DEFAULT 0;")
+
+        conn.execute(
+            "INSERT OR IGNORE INTO schema_version (version, applied_at) VALUES (2, ?)",
+            (utc_now_iso(),),
+        )
+
+
 def init_db() -> None:
-    """Buat tabel SQLite dan folder upload jika belum ada."""
+    """Buat tabel SQLite, jalankan migrasi, dan buat folder upload."""
     settings.detections_upload_dir.mkdir(parents=True, exist_ok=True)
     settings.avatars_upload_dir.mkdir(parents=True, exist_ok=True)
 
@@ -66,6 +131,7 @@ def init_db() -> None:
                 user_id TEXT,
                 source TEXT NOT NULL DEFAULT 'mobile',
                 image_url TEXT NOT NULL DEFAULT '',
+                image_filename TEXT NOT NULL DEFAULT '',
                 image_width INTEGER NOT NULL DEFAULT 0,
                 image_height INTEGER NOT NULL DEFAULT 0,
                 helmet_status TEXT NOT NULL DEFAULT 'unknown',
@@ -73,12 +139,14 @@ def init_db() -> None:
                 rider_count INTEGER NOT NULL DEFAULT 0,
                 helmet_count INTEGER NOT NULL DEFAULT 0,
                 without_helmet_count INTEGER NOT NULL DEFAULT 0,
+                violations_count INTEGER NOT NULL DEFAULT 0,
                 helmet_confidence REAL NOT NULL DEFAULT 0.0,
                 plate_number TEXT NOT NULL DEFAULT '',
                 plate_region TEXT NOT NULL DEFAULT '',
                 plate_confidence REAL NOT NULL DEFAULT 0.0,
                 plate_numbers_json TEXT NOT NULL DEFAULT '[]',
                 boxes_json TEXT NOT NULL DEFAULT '[]',
+                riders_json TEXT NOT NULL DEFAULT '[]',
                 location TEXT NOT NULL DEFAULT '',
                 notes TEXT NOT NULL DEFAULT '',
                 processing_time_ms REAL NOT NULL DEFAULT 0.0,
@@ -92,7 +160,9 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS password_resets (
                 id TEXT PRIMARY KEY,
                 email TEXT NOT NULL,
-                reset_code TEXT NOT NULL,
+                reset_code TEXT NOT NULL DEFAULT '',
+                code_hash TEXT NOT NULL DEFAULT '',
+                attempts INTEGER NOT NULL DEFAULT 0,
                 expires_at TEXT NOT NULL,
                 used INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL
@@ -115,6 +185,34 @@ def init_db() -> None:
             );
             """
         )
+        _apply_migrations(conn)
+
+
+def cleanup_expired_detections(retention_days: int) -> int:
+    """Hapus rekaman dan file foto deteksi yang melebihi masa retensi."""
+    if retention_days <= 0:
+        return 0
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=retention_days)).isoformat()
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT id, image_url, image_filename FROM detections WHERE created_at < ?",
+            (cutoff,),
+        ).fetchall()
+        if not rows:
+            return 0
+        conn.execute("DELETE FROM detections WHERE created_at < ?", (cutoff,))
+
+    deleted_count = len(rows)
+    for row in rows:
+        fname = (row["image_filename"] or "").strip()
+        if not fname and (row["image_url"] or "").startswith("/uploads/detections/"):
+            fname = row["image_url"].rsplit("/", 1)[-1]
+        if fname:
+            target = settings.detections_upload_dir / fname
+            if target.exists():
+                target.unlink(missing_ok=True)
+    logger.info("Membersihkan %d rekaman deteksi kedaluwarsa (>%d hari).", deleted_count, retention_days)
+    return deleted_count
 
 
 def _row_to_dict(row: Optional[sqlite3.Row]) -> Optional[Dict[str, Any]]:
@@ -130,6 +228,18 @@ def get_user_by_email(email: str) -> Optional[Dict[str, Any]]:
         row = conn.execute(
             "SELECT * FROM users WHERE lower(email) = lower(?)",
             (email.strip(),),
+        ).fetchone()
+    return _row_to_dict(row)
+
+
+def get_user_by_provider_sub(provider: str, provider_sub: str) -> Optional[Dict[str, Any]]:
+    sub = provider_sub.strip()
+    if not sub:
+        return None
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT * FROM users WHERE auth_provider = ? AND provider_sub = ?",
+            (provider, sub),
         ).fetchone()
     return _row_to_dict(row)
 
@@ -198,6 +308,7 @@ def update_user_profile(
     auth_provider: Optional[str] = None,
     provider_sub: Optional[str] = None,
     is_verified: Optional[int] = None,
+    password_hash: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     fields: List[str] = []
     values: List[Any] = []
@@ -211,6 +322,7 @@ def update_user_profile(
         "auth_provider": auth_provider,
         "provider_sub": provider_sub,
         "is_verified": is_verified,
+        "password_hash": password_hash,
     }
     for col, val in mapping.items():
         if val is not None:
@@ -229,37 +341,120 @@ def update_user_profile(
     return get_user_by_id(user_id)
 
 
-def create_password_reset(email: str, reset_code: str, expires_at: str) -> None:
+# --- Refresh Token Operations ---
+
+def save_refresh_token(jti: str, user_id: str, expires_at: str) -> None:
     with get_db() as conn:
         conn.execute(
             """
-            INSERT INTO password_resets (id, email, reset_code, expires_at, used, created_at)
-            VALUES (?, ?, ?, ?, 0, ?)
+            INSERT INTO refresh_tokens (jti, user_id, expires_at, revoked_at, created_at)
+            VALUES (?, ?, ?, NULL, ?)
             """,
-            (str(uuid.uuid4()), email.strip().lower(), reset_code, expires_at, utc_now_iso()),
+            (jti, user_id, expires_at, utc_now_iso()),
         )
+
+
+def get_refresh_token_record(jti: str) -> Optional[Dict[str, Any]]:
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT * FROM refresh_tokens WHERE jti = ?",
+            (jti,),
+        ).fetchone()
+    return _row_to_dict(row)
+
+
+def revoke_refresh_token(jti: str) -> None:
+    with get_db() as conn:
+        conn.execute(
+            "UPDATE refresh_tokens SET revoked_at = ? WHERE jti = ? AND revoked_at IS NULL",
+            (utc_now_iso(), jti),
+        )
+
+
+def revoke_all_user_refresh_tokens(user_id: str) -> None:
+    with get_db() as conn:
+        conn.execute(
+            "UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
+            (utc_now_iso(), user_id),
+        )
+
+
+# --- Password Reset Operations ---
+
+def create_password_reset(email: str, code_hash: str, expires_at: str) -> None:
+    clean_email = email.strip().lower()
+    with get_db() as conn:
+        conn.execute(
+            "UPDATE password_resets SET used = 1 WHERE lower(email) = ? AND used = 0",
+            (clean_email,),
+        )
+        conn.execute(
+            """
+            INSERT INTO password_resets (id, email, reset_code, code_hash, attempts, expires_at, used, created_at)
+            VALUES (?, ?, '', ?, 0, ?, 0, ?)
+            """,
+            (str(uuid.uuid4()), clean_email, code_hash, expires_at, utc_now_iso()),
+        )
+
+
+def get_latest_active_password_reset(email: str) -> Optional[Dict[str, Any]]:
+    with get_db() as conn:
+        row = conn.execute(
+            """
+            SELECT * FROM password_resets
+            WHERE lower(email) = lower(?) AND used = 0
+            ORDER BY created_at DESC
+            LIMIT 1
+            """,
+            (email.strip(),),
+        ).fetchone()
+    return _row_to_dict(row)
+
+
+def increment_password_reset_attempts(reset_id: str) -> int:
+    with get_db() as conn:
+        conn.execute(
+            "UPDATE password_resets SET attempts = attempts + 1 WHERE id = ?",
+            (reset_id,),
+        )
+        row = conn.execute(
+            "SELECT attempts FROM password_resets WHERE id = ?",
+            (reset_id,),
+        ).fetchone()
+        attempts = int(row["attempts"]) if row else 0
+        if attempts >= 5:
+            conn.execute("UPDATE password_resets SET used = 1 WHERE id = ?", (reset_id,))
+    return attempts
+
+
+def mark_password_reset_used(reset_id: str) -> None:
+    with get_db() as conn:
+        conn.execute("UPDATE password_resets SET used = 1 WHERE id = ?", (reset_id,))
 
 
 # --- Detection & History Operations ---
 
 def _hydrate_detection_row(row: Dict[str, Any]) -> Dict[str, Any]:
     row["helmet_detected"] = bool(row.get("helmet_detected", 0))
-    try:
-        row["plate_numbers"] = json.loads(row.pop("plate_numbers_json", "[]") or "[]")
-    except json.JSONDecodeError:
-        row["plate_numbers"] = []
-    try:
-        row["boxes"] = json.loads(row.pop("boxes_json", "[]") or "[]")
-    except json.JSONDecodeError:
-        row["boxes"] = []
+    for col, key in (
+        ("plate_numbers_json", "plate_numbers"),
+        ("boxes_json", "boxes"),
+        ("riders_json", "riders"),
+    ):
+        try:
+            row[key] = json.loads(row.pop(col, "[]") or "[]")
+        except json.JSONDecodeError:
+            row[key] = []
     return row
 
 
 def create_detection_record(
     *,
+    record_id: Optional[str] = None,
     user_id: Optional[str],
     source: str,
     image_url: str,
+    image_filename: str = "",
     image_width: int,
     image_height: int,
     helmet_status: str,
@@ -267,33 +462,36 @@ def create_detection_record(
     rider_count: int,
     helmet_count: int,
     without_helmet_count: int,
+    violations_count: int = 0,
     helmet_confidence: float,
     plate_number: str,
     plate_region: str,
     plate_confidence: float,
     plate_numbers: List[str],
     boxes: List[Dict[str, Any]],
+    riders: Optional[List[Dict[str, Any]]] = None,
     location: str,
     notes: str,
     processing_time_ms: float,
 ) -> Dict[str, Any]:
-    record_id = str(uuid.uuid4())
+    rec_id = record_id or str(uuid.uuid4())
     now = utc_now_iso()
     with get_db() as conn:
         conn.execute(
             """
             INSERT INTO detections (
-                id, user_id, source, image_url, image_width, image_height,
+                id, user_id, source, image_url, image_filename, image_width, image_height,
                 helmet_status, helmet_detected, rider_count, helmet_count, without_helmet_count,
-                helmet_confidence, plate_number, plate_region, plate_confidence,
-                plate_numbers_json, boxes_json, location, notes, processing_time_ms, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                violations_count, helmet_confidence, plate_number, plate_region, plate_confidence,
+                plate_numbers_json, boxes_json, riders_json, location, notes, processing_time_ms, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                record_id,
+                rec_id,
                 user_id,
                 source,
                 image_url,
+                image_filename,
                 image_width,
                 image_height,
                 helmet_status,
@@ -301,19 +499,21 @@ def create_detection_record(
                 rider_count,
                 helmet_count,
                 without_helmet_count,
+                violations_count,
                 helmet_confidence,
                 plate_number,
                 plate_region,
                 plate_confidence,
                 json.dumps(plate_numbers),
                 json.dumps(boxes),
+                json.dumps(riders or []),
                 location.strip(),
                 notes.strip(),
                 processing_time_ms,
                 now,
             ),
         )
-    rec = get_detection_by_id(record_id, user_id=user_id)
+    rec = get_detection_by_id(rec_id, user_id=user_id)
     assert rec is not None
     return rec
 
@@ -458,7 +658,6 @@ def get_user_stats(user_id: str) -> Dict[str, int]:
 def create_telegram_link_code(user_id: str, code: str, expires_at_iso: str) -> None:
     now = utc_now_iso()
     with get_db() as conn:
-        # Hapus kode lama yang belum terpakai milik user agar selalu 1 kode aktif terbaru
         conn.execute(
             "DELETE FROM telegram_link_codes WHERE user_id = ? AND used = 0",
             (user_id,),

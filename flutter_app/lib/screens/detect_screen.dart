@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io' show Platform;
-import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -478,6 +477,10 @@ class _DetectScreenState extends State<DetectScreen> {
               if (record != null && !detection.isDetecting) ...[
                 const SizedBox(height: 20),
                 _StatusSummaryCard(record: record),
+                if (record.riders.length > 1) ...[
+                  const SizedBox(height: 14),
+                  _MultiRiderSummaryCard(riders: record.riders),
+                ],
                 const SizedBox(height: 14),
                 TnkbPlateCard(
                   plateNumber: record.plateNumber,
@@ -704,6 +707,91 @@ class _StatusSummaryCard extends StatelessWidget {
                 ),
               ],
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MultiRiderSummaryCard extends StatelessWidget {
+  final List<RiderSummaryModel> riders;
+
+  const _MultiRiderSummaryCard({required this.riders});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Ringkasan Per Pengendara (${riders.length})',
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 10),
+            for (int i = 0; i < riders.length; i++) ...[
+              if (i > 0) const Divider(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Pengendara ${i + 1}',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          riders[i].plate != null && riders[i].plate!.text.isNotEmpty
+                              ? 'Plat: ${riders[i].plate!.text}'
+                              : 'Plat tidak terdeteksi',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: isDark
+                                ? AppColors.darkTextSecondary
+                                : AppColors.lightTextSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: riders[i].isViolation
+                          ? AppColors.violation.withValues(alpha: 0.14)
+                          : (riders[i].isCompliant
+                              ? AppColors.compliant.withValues(alpha: 0.14)
+                              : AppColors.warning.withValues(alpha: 0.14)),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      riders[i].isViolation
+                          ? 'Tanpa Helm'
+                          : (riders[i].isCompliant ? 'Patuh Helm' : 'Belum Jelas'),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: riders[i].isViolation
+                            ? AppColors.violation
+                            : (riders[i].isCompliant
+                                ? AppColors.compliant
+                                : AppColors.warning),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
       ),

@@ -1,11 +1,42 @@
+import java.io.FileInputStream
+import java.util.Properties
+import org.gradle.api.GradleException
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("key.properties")
+if (keystorePropertiesFile.exists()) {
+    FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
+}
+
+gradle.taskGraph.whenReady {
+    val isReleaseTask = allTasks.any {
+        it.name.contains("Release", ignoreCase = true)
+    }
+    if (isReleaseTask) {
+        if (!keystorePropertiesFile.exists()) {
+            throw GradleException(
+                "Release signing gagal: file flutter_app/android/key.properties tidak ditemukan. " +
+                    "Buat keystore release dan key.properties terlebih dahulu; build tidak diizinkan jatuh ke debug signing."
+            )
+        }
+        val storeFilePath = keystoreProperties.getProperty("storeFile")?.trim().orEmpty()
+        val resolvedStoreFile = file(storeFilePath)
+        if (storeFilePath.isEmpty() || !resolvedStoreFile.exists()) {
+            throw GradleException(
+                "Release signing gagal: file keystore '$storeFilePath' tidak ditemukan."
+            )
+        }
+    }
+}
+
 android {
-    namespace = "com.example.helmet_plate_detector"
+    namespace = "id.cekhelm.mobile"
     compileSdk = maxOf(flutter.compileSdkVersion, 35)
     ndkVersion = flutter.ndkVersion
 
@@ -26,10 +57,20 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("release") {
+            if (keystorePropertiesFile.exists()) {
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+                storeFile = keystoreProperties.getProperty("storeFile")?.let { file(it) }
+                storePassword = keystoreProperties.getProperty("storePassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // Signing debug untuk kemudahan uji coba lokal; ganti ke keystore rilis untuk Play Store.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 }

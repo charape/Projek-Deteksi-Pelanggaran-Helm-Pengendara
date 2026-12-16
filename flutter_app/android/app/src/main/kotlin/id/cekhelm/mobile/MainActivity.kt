@@ -1,4 +1,4 @@
-package com.example.helmet_plate_detector
+package id.cekhelm.mobile
 
 import io.flutter.embedding.android.FlutterActivity
 

@@ -1,6 +1,7 @@
 """Router manajemen profil pengguna: Lihat Profil, Ubah Profil, dan Unggah Foto Profil."""
 
 import io
+import logging
 import uuid
 from typing import Any, Dict
 
@@ -14,6 +15,7 @@ from ..schemas import AvatarUploadResponse, ProfileUpdateRequest, UserProfileRes
 from ..security import validate_and_read_image
 from .auth import build_user_profile_response
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/profile", tags=["Profile"])
 
 
@@ -28,13 +30,12 @@ def update_profile(
     payload: ProfileUpdateRequest,
     current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> UserProfileResponse:
-    """Perbarui data diri petugas (nama, NIP, nomor HP, jabatan, lokasi tugas)."""
+    """Perbarui data diri petugas (nama, NIP, nomor HP, lokasi tugas); jabatan tidak dapat diubah sendiri."""
     updated = update_user_profile(
         current_user["id"],
         name=payload.name,
         nip=payload.nip,
         phone=payload.phone,
-        role=payload.role,
         location=payload.location,
     )
     if not updated:
@@ -63,12 +64,12 @@ async def upload_avatar(
             rgb_img.thumbnail((800, 800))
             rgb_img.save(dest_path, format="JPEG", quality=88, optimize=True)
     except Exception as exc:
+        logger.warning("Gagal memproses unggahan avatar user %s: %s", current_user["id"], exc)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Gagal memproses gambar foto profil: {exc}",
+            detail="File gambar foto profil tidak valid atau rusak.",
         ) from exc
 
-    # Hapus file avatar lokal lama jika ada
     old_avatar = current_user.get("avatar_url", "")
     if old_avatar.startswith("/uploads/avatars/"):
         old_file = settings.avatars_upload_dir / old_avatar.rsplit("/", 1)[-1]

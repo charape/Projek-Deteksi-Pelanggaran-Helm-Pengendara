@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -132,6 +130,14 @@ void main() {
       PlateRegionHelper.getRegion('L 9999 ZZ'),
       'Surabaya',
     );
+    expect(
+      PlateRegionHelper.getRegion('BZ 1234 XY'),
+      'Wilayah Tidak Diketahui',
+    );
+    expect(
+      PlateRegionHelper.getRegion('DK 8899 AA'),
+      'Bali',
+    );
   });
 
   testWidgets(
@@ -157,9 +163,11 @@ void main() {
       ),
     );
 
+    await tester.ensureVisible(find.text('Ambil Foto'));
     await tester.tap(find.text('Ambil Foto'));
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.text('Pilih Galeri'));
     await tester.tap(find.text('Pilih Galeri'));
     await tester.pumpAndSettle();
 
@@ -195,6 +203,7 @@ void main() {
       ),
     );
 
+    await tester.ensureVisible(find.text('Ambil Foto'));
     await tester.tap(find.text('Ambil Foto'));
     await tester.pumpAndSettle();
 

@@ -48,6 +48,8 @@ class ProfileService {
       return UserModel.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
     } on SocketException {
       throw const ApiException('Tidak dapat terhubung ke server.');
+    } on http.ClientException {
+      throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
     } on TimeoutException {
       throw const ApiException('Waktu koneksi habis.');
     }
@@ -58,7 +60,6 @@ class ProfileService {
     required String name,
     required String nip,
     required String phone,
-    required String role,
     required String location,
   }) async {
     try {
@@ -70,7 +71,6 @@ class ProfileService {
               'name': name.trim(),
               'nip': nip.trim(),
               'phone': phone.trim(),
-              'role': role.trim(),
               'location': location.trim(),
             }),
           )
@@ -85,6 +85,8 @@ class ProfileService {
       return UserModel.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
     } on SocketException {
       throw const ApiException('Tidak dapat terhubung ke server.');
+    } on http.ClientException {
+      throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
     } on TimeoutException {
       throw const ApiException('Waktu koneksi habis.');
     }
@@ -117,7 +119,7 @@ class ProfileService {
         ),
       );
 
-      final streamed = await request.send().timeout(ApiConfig.requestTimeout);
+      final streamed = await _client.send(request).timeout(ApiConfig.requestTimeout);
       final resp = await http.Response.fromStream(streamed);
       if (resp.statusCode != 200) {
         throw ApiException(
@@ -129,6 +131,8 @@ class ProfileService {
       return UserModel.fromJson((body['user'] as Map<String, dynamic>?) ?? const {});
     } on SocketException {
       throw const ApiException('Tidak dapat terhubung ke server.');
+    } on http.ClientException {
+      throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
     } on TimeoutException {
       throw const ApiException('Waktu unggah habis. Periksa koneksi Anda.');
     }
@@ -153,6 +157,8 @@ class ProfileService {
       return (body['code'] ?? '').toString();
     } on SocketException {
       throw const ApiException('Tidak dapat terhubung ke server.');
+    } on http.ClientException {
+      throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
     } on TimeoutException {
       throw const ApiException('Waktu koneksi habis.');
     }

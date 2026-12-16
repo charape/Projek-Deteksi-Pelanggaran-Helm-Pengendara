@@ -1,4 +1,4 @@
-/// Helper pemetaan kode wilayah plat nomor TNKB Indonesia.
+/// Helper pemetaan kode wilayah plat nomor TNKB Indonesia (selaras dengan backend Polri map).
 class PlateRegionHelper {
   PlateRegionHelper._();
 
@@ -77,12 +77,6 @@ class PlateRegionHelper {
     final match = RegExp(r'^([A-Z]{1,2})(?:\s|\d|$)').firstMatch(normalized);
     if (match == null) return 'Wilayah Tidak Diketahui';
     final prefix = match.group(1) ?? '';
-    if (_regionMap.containsKey(prefix)) {
-      return _regionMap[prefix]!;
-    }
-    if (prefix.length == 2 && _regionMap.containsKey(prefix[0])) {
-      return _regionMap[prefix[0]]!;
-    }
-    return 'Wilayah Tidak Diketahui';
+    return _regionMap[prefix] ?? 'Wilayah Tidak Diketahui';
   }
 }
