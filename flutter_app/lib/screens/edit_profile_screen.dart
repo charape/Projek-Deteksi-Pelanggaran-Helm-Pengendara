@@ -133,7 +133,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       name: _nameCtrl.text,
       nip: _nipCtrl.text,
       phone: _phoneCtrl.text,
-      role: _roleCtrl.text,
       location: _locationCtrl.text,
     );
 
@@ -292,19 +291,18 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 const SizedBox(height: 14),
                 TextFormField(
                   controller: _roleCtrl,
-                  textCapitalization: TextCapitalization.words,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(
+                  readOnly: true,
+                  enabled: false,
+                  decoration: InputDecoration(
                     labelText: 'Jabatan',
-                    hintText: 'Contoh: Petugas Lapangan',
-                    prefixIcon: Icon(LucideIcons.briefcase),
+                    prefixIcon: const Icon(LucideIcons.briefcase),
+                    helperText: 'Jabatan dikelola oleh administrator sistem.',
+                    helperStyle: TextStyle(
+                      color: isDark
+                          ? AppColors.darkTextSecondary
+                          : AppColors.lightTextSecondary,
+                    ),
                   ),
-                  validator: (v) {
-                    if ((v ?? '').trim().isEmpty) {
-                      return 'Jabatan wajib diisi';
-                    }
-                    return null;
-                  },
                 ),
                 const SizedBox(height: 14),
                 TextFormField(

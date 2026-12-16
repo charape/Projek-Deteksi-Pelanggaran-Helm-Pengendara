@@ -150,7 +150,11 @@ class _HistoryScreenState extends State<HistoryScreen> {
               (r) => r.id == initialRecord.id,
               orElse: () => initialRecord,
             );
+            final token = ctx.read<AuthProvider>().accessToken;
             final imgUrl = ApiConfig.resolveMediaUrl(record.imageUrl);
+            final imgHeaders = (token != null && token.isNotEmpty)
+                ? {'Authorization': 'Bearer $token'}
+                : null;
             final timeStr = record.createdAt != null
                 ? DateFormat('d MMM yyyy, HH:mm').format(record.createdAt!.toLocal())
                 : '-';
@@ -209,6 +213,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                             maxScale: 3.5,
                             child: Image.network(
                               imgUrl,
+                              headers: imgHeaders,
                               fit: BoxFit.cover,
                               errorBuilder: (_, _, _) => Container(
                                 color: Colors.grey.shade200,
@@ -482,7 +487,11 @@ class _HistoryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final token = context.watch<AuthProvider>().accessToken;
     final imgUrl = ApiConfig.resolveMediaUrl(record.imageUrl);
+    final imgHeaders = (token != null && token.isNotEmpty)
+        ? {'Authorization': 'Bearer $token'}
+        : null;
     final statusColor = record.isViolation
         ? AppColors.violation
         : (record.isCompliant ? AppColors.compliant : AppColors.warning);
@@ -514,6 +523,7 @@ class _HistoryCard extends StatelessWidget {
                   child: imgUrl.isNotEmpty
                       ? Image.network(
                           imgUrl,
+                          headers: imgHeaders,
                           fit: BoxFit.cover,
                           errorBuilder: (_, _, _) => Container(
                             color: isDark

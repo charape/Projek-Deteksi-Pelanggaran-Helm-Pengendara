@@ -21,6 +21,22 @@ class DetectionItem(BaseModel):
     )
 
 
+class RiderPlateInfo(BaseModel):
+    bbox: BoundingBox
+    text: str = ""
+    ocr_confidence: float = 0.0
+    valid: bool = False
+    region: str = "Wilayah Tidak Diketahui"
+
+
+class RiderSummary(BaseModel):
+    rider_box: BoundingBox
+    helmet_status: str
+    helmet_confidence: float = 0.0
+    plate: Optional[RiderPlateInfo] = None
+    plate_association: str = "matched"  # matched | none | uncertain
+
+
 class DetectResponse(BaseModel):
     status: str = "success"
     id: Optional[str] = None
@@ -29,6 +45,8 @@ class DetectResponse(BaseModel):
     image_height: int
     detections: List[DetectionItem]
     boxes: List[DetectionItem] = Field(default_factory=list)
+    riders: List[RiderSummary] = Field(default_factory=list)
+    violations_count: int = 0
     plate_numbers: List[str]
     plate_number: str = ""
     plate_region: str = ""
@@ -52,6 +70,7 @@ class HealthResponse(BaseModel):
     status: str
     model_loaded: bool
     model_source: str
+    using_fallback_model: bool = False
     ocr_loaded: bool
 
 
@@ -80,7 +99,7 @@ class RegisterRequest(BaseModel):
     phone: str = Field(default="", max_length=30)
     email: str = Field(..., min_length=5, max_length=150)
     location: str = Field(default="", max_length=150)
-    password: str = Field(..., min_length=6, max_length=128)
+    password: str = Field(..., min_length=8, max_length=128)
 
 
 class LoginRequest(BaseModel):
@@ -102,8 +121,18 @@ class RefreshTokenRequest(BaseModel):
     refresh_token: str = Field(..., min_length=10)
 
 
+class LogoutRequest(BaseModel):
+    refresh_token: Optional[str] = None
+
+
 class ForgotPasswordRequest(BaseModel):
     email: str = Field(..., min_length=5, max_length=150)
+
+
+class ResetPasswordRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=150)
+    code: str = Field(..., min_length=6, max_length=12)
+    new_password: str = Field(..., min_length=8, max_length=128)
 
 
 class TokenResponse(BaseModel):
@@ -117,7 +146,6 @@ class ProfileUpdateRequest(BaseModel):
     name: Optional[str] = Field(default=None, min_length=2, max_length=100)
     nip: Optional[str] = Field(default=None, max_length=50)
     phone: Optional[str] = Field(default=None, max_length=30)
-    role: Optional[str] = Field(default=None, max_length=80)
     location: Optional[str] = Field(default=None, max_length=150)
 
 
@@ -139,12 +167,14 @@ class HistoryItemResponse(BaseModel):
     rider_count: int = 0
     helmet_count: int = 0
     without_helmet_count: int = 0
+    violations_count: int = 0
     helmet_confidence: float = 0.0
     plate_number: str = ""
     plate_region: str = ""
     plate_confidence: float = 0.0
     plate_numbers: List[str] = Field(default_factory=list)
     boxes: List[DetectionItem] = Field(default_factory=list)
+    riders: List[RiderSummary] = Field(default_factory=list)
     location: str = ""
     notes: str = ""
     processing_time_ms: float = 0.0
@@ -172,18 +202,20 @@ class DashboardSummaryResponse(BaseModel):
     recent_items: List[HistoryItemResponse] = Field(default_factory=list)
 
 
+# --- Telegram Linking Schemas ---
+
 class TelegramLinkCodeResponse(BaseModel):
     code: str
-    expires_in_seconds: int = 300
+    expires_in_seconds: int
 
 
 class TelegramLinkRequest(BaseModel):
     chat_id: str = Field(..., min_length=1, max_length=64)
-    code: str = Field(..., min_length=6, max_length=12)
+    code: str = Field(..., min_length=6, max_length=6)
 
 
 class TelegramLinkSessionResponse(BaseModel):
-    status: str = "linked"
+    status: str
     chat_id: str
     access_token: str
     user: UserProfileResponse

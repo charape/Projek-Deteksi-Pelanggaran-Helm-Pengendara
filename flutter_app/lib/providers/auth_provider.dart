@@ -184,6 +184,32 @@ class AuthProvider extends ChangeNotifier {
     return _authService.forgotPassword(email);
   }
 
+  Future<String> resetPassword({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) {
+    return _authService.resetPassword(
+      email: email,
+      code: code,
+      newPassword: newPassword,
+    );
+  }
+
+  Future<String?> refreshAccessTokenOnce() async {
+    final refresh = await _storageService.getRefreshToken();
+    if (refresh == null || refresh.isEmpty) return null;
+    try {
+      final refreshed = await _authService.refreshToken(refresh);
+      await _applySession(refreshed);
+      notifyListeners();
+      return refreshed.accessToken;
+    } catch (_) {
+      await logout();
+      return null;
+    }
+  }
+
   Future<void> refreshProfile() async {
     final token = _accessToken;
     if (token == null || token.isEmpty) return;
@@ -199,7 +225,6 @@ class AuthProvider extends ChangeNotifier {
     required String name,
     required String nip,
     required String phone,
-    required String role,
     required String location,
   }) async {
     final token = _accessToken;
@@ -208,14 +233,30 @@ class AuthProvider extends ChangeNotifier {
     _errorMessage = null;
     notifyListeners();
     try {
-      final updated = await _profileService.updateProfile(
-        token,
-        name: name,
-        nip: nip,
-        phone: phone,
-        role: role,
-        location: location,
-      );
+      UserModel updated;
+      try {
+        updated = await _profileService.updateProfile(
+          token,
+          name: name,
+          nip: nip,
+          phone: phone,
+          location: location,
+        );
+      } on ApiException catch (e) {
+        if (e.statusCode == 401) {
+          final newToken = await refreshAccessTokenOnce();
+          if (newToken == null) rethrow;
+          updated = await _profileService.updateProfile(
+            newToken,
+            name: name,
+            nip: nip,
+            phone: phone,
+            location: location,
+          );
+        } else {
+          rethrow;
+        }
+      }
       _user = updated;
       await _storageService.saveCachedUser(updated);
       return true;
@@ -256,6 +297,14 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    final accessToken = _accessToken;
+    final refreshToken = await _storageService.getRefreshToken();
+    if (accessToken != null && accessToken.isNotEmpty) {
+      await _authService.logoutServer(
+        accessToken: accessToken,
+        refreshToken: refreshToken,
+      );
+    }
     await _authService.signOutGoogle();
     await _storageService.clearSession();
     _user = null;

@@ -84,8 +84,13 @@ class _LoginScreenState extends State<LoginScreen> {
 
   void _showForgotPasswordSheet() {
     final resetEmailCtrl = TextEditingController(text: _emailController.text);
+    final codeCtrl = TextEditingController();
+    final newPassCtrl = TextEditingController();
     final resetFormKey = GlobalKey<FormState>();
     bool submitting = false;
+    int step = 1; // 1 = minta kode, 2 = masukkan kode + sandi baru
+    String? infoMessage;
+    String? sheetError;
 
     showModalBottomSheet<void>(
       context: context,
@@ -121,21 +126,48 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     const SizedBox(height: 16),
                     Text(
-                      'Reset Kata Sandi',
+                      step == 1
+                          ? 'Reset Kata Sandi'
+                          : 'Masukkan Kode & Sandi Baru',
                       style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w700,
                           ),
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Masukkan alamat email akun Anda untuk meminta pengaturan ulang kata sandi.',
+                      step == 1
+                          ? 'Masukkan email akun Anda untuk menerima kode pengaturan ulang kata sandi.'
+                          : 'Masukkan kode reset 6 karakter yang dikirim ke email Anda beserta kata sandi baru (minimal 8 karakter).',
                       style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
                             color: AppColors.lightTextSecondary,
                           ),
                     ),
-                    const SizedBox(height: 16),
+                    if (infoMessage != null) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        infoMessage!,
+                        style: const TextStyle(
+                          color: AppColors.compliant,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                    if (sheetError != null) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        sheetError!,
+                        style: const TextStyle(
+                          color: AppColors.violation,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
                     TextFormField(
                       controller: resetEmailCtrl,
+                      readOnly: step == 2,
                       keyboardType: TextInputType.emailAddress,
                       decoration: const InputDecoration(
                         labelText: 'Email',
@@ -150,6 +182,40 @@ class _LoginScreenState extends State<LoginScreen> {
                         return null;
                       },
                     ),
+                    if (step == 2) ...[
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: codeCtrl,
+                        textCapitalization: TextCapitalization.characters,
+                        decoration: const InputDecoration(
+                          labelText: 'Kode Reset',
+                          hintText: 'Contoh: A7K9M2',
+                          prefixIcon: Icon(LucideIcons.keyRound),
+                        ),
+                        validator: (v) {
+                          if ((v ?? '').trim().length < 6) {
+                            return 'Masukkan kode reset minimal 6 karakter';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: newPassCtrl,
+                        obscureText: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Kata Sandi Baru',
+                          hintText: 'Minimal 8 karakter',
+                          prefixIcon: Icon(LucideIcons.lock),
+                        ),
+                        validator: (v) {
+                          if ((v ?? '').length < 8) {
+                            return 'Kata sandi baru minimal 8 karakter';
+                          }
+                          return null;
+                        },
+                      ),
+                    ],
                     const SizedBox(height: 16),
                     SizedBox(
                       width: double.infinity,
@@ -160,18 +226,34 @@ class _LoginScreenState extends State<LoginScreen> {
                                 if (!(resetFormKey.currentState?.validate() ?? false)) {
                                   return;
                                 }
-                                setSheetState(() => submitting = true);
+                                setSheetState(() {
+                                  submitting = true;
+                                  sheetError = null;
+                                });
                                 try {
-                                  final msg = await context
-                                      .read<AuthProvider>()
-                                      .requestPasswordReset(resetEmailCtrl.text);
-                                  if (ctx.mounted) Navigator.of(ctx).pop();
-                                  if (mounted) _showSnack(msg);
-                                } catch (e) {
-                                  setSheetState(() => submitting = false);
-                                  if (mounted) {
-                                    _showSnack(e.toString(), isError: true);
+                                  final auth = context.read<AuthProvider>();
+                                  if (step == 1) {
+                                    final msg = await auth
+                                        .requestPasswordReset(resetEmailCtrl.text);
+                                    setSheetState(() {
+                                      submitting = false;
+                                      step = 2;
+                                      infoMessage = msg;
+                                    });
+                                  } else {
+                                    final msg = await auth.resetPassword(
+                                      email: resetEmailCtrl.text,
+                                      code: codeCtrl.text,
+                                      newPassword: newPassCtrl.text,
+                                    );
+                                    if (ctx.mounted) Navigator.of(ctx).pop();
+                                    if (mounted) _showSnack(msg);
                                   }
+                                } catch (e) {
+                                  setSheetState(() {
+                                    submitting = false;
+                                    sheetError = e.toString();
+                                  });
                                 }
                               },
                         child: submitting
@@ -183,9 +265,21 @@ class _LoginScreenState extends State<LoginScreen> {
                                   color: Colors.white,
                                 ),
                               )
-                            : const Text('Kirim Permintaan'),
+                            : Text(step == 1 ? 'Kirim Kode Reset' : 'Simpan Sandi Baru'),
                       ),
                     ),
+                    if (step == 1)
+                      Center(
+                        child: TextButton(
+                          onPressed: submitting
+                              ? null
+                              : () => setSheetState(() {
+                                    step = 2;
+                                    sheetError = null;
+                                  }),
+                          child: const Text('Sudah punya kode reset?'),
+                        ),
+                      ),
                   ],
                 ),
               ),

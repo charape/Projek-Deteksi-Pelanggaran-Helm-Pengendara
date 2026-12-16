@@ -58,7 +58,6 @@ class ProfileService {
     required String name,
     required String nip,
     required String phone,
-    required String role,
     required String location,
   }) async {
     try {
@@ -70,7 +69,6 @@ class ProfileService {
               'name': name.trim(),
               'nip': nip.trim(),
               'phone': phone.trim(),
-              'role': role.trim(),
               'location': location.trim(),
             }),
           )

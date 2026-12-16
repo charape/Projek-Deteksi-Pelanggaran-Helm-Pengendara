@@ -289,6 +289,57 @@ class AuthService {
     }
   }
 
+  Future<String> resetPassword({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) async {
+    try {
+      final resp = await _client
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/api/v1/auth/reset-password'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'email': email.trim(),
+              'code': code.trim().toUpperCase(),
+              'new_password': newPassword,
+            }),
+          )
+          .timeout(ApiConfig.requestTimeout);
+
+      if (resp.statusCode != 200) {
+        throw ApiException(
+          _extractError(resp, 'Gagal mengatur ulang kata sandi.'),
+          statusCode: resp.statusCode,
+        );
+      }
+      final body = jsonDecode(resp.body) as Map<String, dynamic>;
+      return (body['message'] ?? 'Kata sandi berhasil diperbarui.').toString();
+    } on SocketException {
+      throw const ApiException('Tidak dapat terhubung ke server.');
+    } on TimeoutException {
+      throw const ApiException('Waktu koneksi habis.');
+    }
+  }
+
+  Future<void> logoutServer({
+    required String accessToken,
+    String? refreshToken,
+  }) async {
+    try {
+      await _client
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/api/v1/auth/logout'),
+            headers: {
+              'Authorization': 'Bearer $accessToken',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({'refresh_token': refreshToken}),
+          )
+          .timeout(const Duration(seconds: 10));
+    } catch (_) {}
+  }
+
   Future<void> signOutGoogle() async {
     try {
       if (_googleSignInInstance != null) {
