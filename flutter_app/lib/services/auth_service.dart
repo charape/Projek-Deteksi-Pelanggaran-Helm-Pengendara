@@ -1,0 +1,299 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:google_sign_in/google_sign_in.dart';
+import 'package:http/http.dart' as http;
+import 'package:sign_in_with_apple/sign_in_with_apple.dart';
+
+import '../core/constants/api_config.dart';
+import '../models/user_model.dart';
+
+class ApiException implements Exception {
+  final String message;
+  final int? statusCode;
+
+  const ApiException(this.message, {this.statusCode});
+
+  @override
+  String toString() => message;
+}
+
+class AuthSessionResult {
+  final String accessToken;
+  final String refreshToken;
+  final UserModel user;
+
+  const AuthSessionResult({
+    required this.accessToken,
+    required this.refreshToken,
+    required this.user,
+  });
+
+  factory AuthSessionResult.fromJson(Map<String, dynamic> json) {
+    return AuthSessionResult(
+      accessToken: (json['access_token'] ?? '').toString(),
+      refreshToken: (json['refresh_token'] ?? '').toString(),
+      user: UserModel.fromJson((json['user'] as Map<String, dynamic>?) ?? const {}),
+    );
+  }
+}
+
+class AuthService {
+  final http.Client _client;
+  GoogleSignIn? _googleSignInInstance;
+
+  AuthService({http.Client? client, GoogleSignIn? googleSignIn})
+      : _client = client ?? http.Client(),
+        _googleSignInInstance = googleSignIn;
+
+  GoogleSignIn _getGoogleSignIn() {
+    _googleSignInInstance ??= GoogleSignIn(
+      scopes: const ['email', 'profile'],
+      clientId: kIsWeb && ApiConfig.googleWebClientId.isNotEmpty
+          ? ApiConfig.googleWebClientId
+          : null,
+      serverClientId: !kIsWeb && ApiConfig.googleWebClientId.isNotEmpty
+          ? ApiConfig.googleWebClientId
+          : null,
+    );
+    return _googleSignInInstance!;
+  }
+
+  String _extractError(http.Response resp, String fallback) {
+    try {
+      final decoded = jsonDecode(resp.body);
+      if (decoded is Map<String, dynamic>) {
+        if (decoded['detail'] is String) return decoded['detail'] as String;
+        if (decoded['detail'] is List && (decoded['detail'] as List).isNotEmpty) {
+          final first = (decoded['detail'] as List).first;
+          if (first is Map && first['msg'] != null) {
+            return first['msg'].toString();
+          }
+        }
+      }
+    } catch (_) {}
+    return fallback;
+  }
+
+  Future<AuthSessionResult> login({
+    required String email,
+    required String password,
+  }) async {
+    try {
+      final resp = await _client
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/api/v1/auth/login'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'email': email.trim(),
+              'password': password,
+            }),
+          )
+          .timeout(ApiConfig.requestTimeout);
+
+      if (resp.statusCode != 200) {
+        throw ApiException(
+          _extractError(resp, 'Gagal masuk. Periksa kembali email dan kata sandi Anda.'),
+          statusCode: resp.statusCode,
+        );
+      }
+      return AuthSessionResult.fromJson(
+        jsonDecode(resp.body) as Map<String, dynamic>,
+      );
+    } on SocketException {
+      throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
+    } on TimeoutException {
+      throw const ApiException('Waktu koneksi habis. Pastikan server sedang aktif.');
+    }
+  }
+
+  Future<AuthSessionResult> register({
+    required String name,
+    required String nip,
+    required String phone,
+    required String email,
+    required String location,
+    required String password,
+  }) async {
+    try {
+      final resp = await _client
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/api/v1/auth/register'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'name': name.trim(),
+              'nip': nip.trim(),
+              'phone': phone.trim(),
+              'email': email.trim(),
+              'location': location.trim(),
+              'password': password,
+            }),
+          )
+          .timeout(ApiConfig.requestTimeout);
+
+      if (resp.statusCode != 201 && resp.statusCode != 200) {
+        throw ApiException(
+          _extractError(resp, 'Pendaftaran gagal. Periksa kembali data yang diisi.'),
+          statusCode: resp.statusCode,
+        );
+      }
+      return AuthSessionResult.fromJson(
+        jsonDecode(resp.body) as Map<String, dynamic>,
+      );
+    } on SocketException {
+      throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
+    } on TimeoutException {
+      throw const ApiException('Waktu koneksi habis. Pastikan server sedang aktif.');
+    }
+  }
+
+  Future<AuthSessionResult> refreshToken(String refreshToken) async {
+    final resp = await _client
+        .post(
+          Uri.parse('${ApiConfig.baseUrl}/api/v1/auth/refresh'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'refresh_token': refreshToken}),
+        )
+        .timeout(ApiConfig.requestTimeout);
+
+    if (resp.statusCode != 200) {
+      throw ApiException(
+        _extractError(resp, 'Sesi berakhir. Silakan masuk kembali.'),
+        statusCode: resp.statusCode,
+      );
+    }
+    return AuthSessionResult.fromJson(
+      jsonDecode(resp.body) as Map<String, dynamic>,
+    );
+  }
+
+  Future<AuthSessionResult> signInWithGoogle() async {
+    try {
+      if (ApiConfig.googleWebClientId.trim().isEmpty) {
+        throw const ApiException(
+          'Login Google belum dikonfigurasi (GOOGLE_WEB_CLIENT_ID masih kosong). '
+          'Lihat panduan lengkap di file GOOGLE_LOGIN_SETUP.md atau masuk menggunakan Email & Kata Sandi.',
+        );
+      }
+      final account = await _getGoogleSignIn().signIn();
+      if (account == null) {
+        throw const ApiException('Masuk dengan Google dibatalkan.');
+      }
+      final auth = await account.authentication;
+      final idToken = auth.idToken;
+      if (idToken == null || idToken.isEmpty) {
+        throw const ApiException(
+          'Token Google tidak diterima. Pastikan GOOGLE_WEB_CLIENT_ID sudah dikonfigurasi.',
+        );
+      }
+
+      final resp = await _client
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/api/v1/auth/google'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'id_token': idToken}),
+          )
+          .timeout(ApiConfig.requestTimeout);
+
+      if (resp.statusCode != 200) {
+        throw ApiException(
+          _extractError(resp, 'Gagal masuk dengan akun Google.'),
+          statusCode: resp.statusCode,
+        );
+      }
+      return AuthSessionResult.fromJson(
+        jsonDecode(resp.body) as Map<String, dynamic>,
+      );
+    } on ApiException {
+      rethrow;
+    } on SocketException {
+      throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
+    } on TimeoutException {
+      throw const ApiException('Waktu koneksi habis. Coba lagi beberapa saat.');
+    } catch (e) {
+      throw ApiException('Masuk dengan Google gagal: $e');
+    }
+  }
+
+  Future<AuthSessionResult> signInWithApple() async {
+    try {
+      final credential = await SignInWithApple.getAppleIDCredential(
+        scopes: [
+          AppleIDAuthorizationScopes.email,
+          AppleIDAuthorizationScopes.fullName,
+        ],
+      );
+      final identityToken = credential.identityToken;
+      if (identityToken == null || identityToken.isEmpty) {
+        throw const ApiException('Token autentikasi Apple tidak tersedia.');
+      }
+
+      final nameParts = [
+        credential.givenName ?? '',
+        credential.familyName ?? '',
+      ].where((s) => s.trim().isNotEmpty).toList();
+      final fullName = nameParts.isNotEmpty ? nameParts.join(' ') : null;
+
+      final resp = await _client
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/api/v1/auth/apple'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'identity_token': identityToken,
+              'full_name': fullName,
+              'email': credential.email,
+            }),
+          )
+          .timeout(ApiConfig.requestTimeout);
+
+      if (resp.statusCode != 200) {
+        throw ApiException(
+          _extractError(resp, 'Gagal masuk dengan Apple.'),
+          statusCode: resp.statusCode,
+        );
+      }
+      return AuthSessionResult.fromJson(
+        jsonDecode(resp.body) as Map<String, dynamic>,
+      );
+    } on ApiException {
+      rethrow;
+    } catch (e) {
+      throw ApiException('Masuk dengan Apple gagal: $e');
+    }
+  }
+
+  Future<String> forgotPassword(String email) async {
+    try {
+      final resp = await _client
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/api/v1/auth/forgot-password'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'email': email.trim()}),
+          )
+          .timeout(ApiConfig.requestTimeout);
+
+      if (resp.statusCode != 200) {
+        throw ApiException(
+          _extractError(resp, 'Gagal mengirim permintaan reset kata sandi.'),
+          statusCode: resp.statusCode,
+        );
+      }
+      final body = jsonDecode(resp.body) as Map<String, dynamic>;
+      return (body['message'] ?? 'Permintaan reset kata sandi telah diproses.').toString();
+    } on SocketException {
+      throw const ApiException('Tidak dapat terhubung ke server.');
+    } on TimeoutException {
+      throw const ApiException('Waktu koneksi habis.');
+    }
+  }
+
+  Future<void> signOutGoogle() async {
+    try {
+      if (_googleSignInInstance != null) {
+        await _googleSignInInstance!.signOut();
+      }
+    } catch (_) {}
+  }
+}

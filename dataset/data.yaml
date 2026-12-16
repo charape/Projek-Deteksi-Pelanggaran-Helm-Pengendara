@@ -1,0 +1,10 @@
+path: D:\Downloads\Projek-Deteksi-Pelanggaran-Helm-Pengendara\dataset\processed
+train: train/images
+val: valid/images
+test: test/images
+nc: 4
+names:
+  0: rider
+  1: with_helmet
+  2: without_helmet
+  3: number_plate
