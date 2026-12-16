@@ -1,6 +1,7 @@
 """End-to-End Integration Test: membandingkan respon Backend API untuk Client Flutter & Bot Telegram."""
 
 import io
+import os
 import statistics
 import sys
 import time
@@ -10,6 +11,9 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
+
+os.environ.setdefault("API_KEY", "test-api-key-untuk-ci-dan-e2e-123456")
+os.environ.setdefault("JWT_SECRET_KEY", "test-jwt-secret-key-panjang-minimal-32-karakter-aman")
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR / "backend"))

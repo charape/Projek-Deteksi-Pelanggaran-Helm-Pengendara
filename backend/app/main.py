@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
 from .auth_utils import get_current_user
-from .config import settings
+from .config import settings, validate_security_settings
 from .database import create_detection_record, init_db
 from .detector import HelmetPlateDetector
 from .ocr import PlateOCRService
@@ -23,7 +23,8 @@ from .routers import telegram as telegram_router
 from .schemas import DetectResponse, DetectionItem, HealthResponse
 from .security import validate_and_read_image, verify_api_key
 
-# Inisialisasi SQLite & direktori uploads sebelum mount StaticFiles
+# Validasi konfigurasi keamanan & inisialisasi SQLite sebelum mount StaticFiles
+validate_security_settings(settings)
 init_db()
 
 app = FastAPI(

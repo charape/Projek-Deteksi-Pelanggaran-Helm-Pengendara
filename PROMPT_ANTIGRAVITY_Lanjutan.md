@@ -23,7 +23,7 @@ Fitur "Ambil Foto" dilaporkan tidak berfungsi. Lakukan audit end-to-end, jangan 
 
 Konfigurasi bot:
 - Username: `@DeteksiPelanggaran_bot` (`t.me/DeteksiPelanggaran_bot`)
-- Token: `9088650283:AAHnLWS5h-g1Ajnbwvk8QH-CPtHhQnxBqME`
+- Token: `<TOKEN_DARI_BOTFATHER>`
 
 Isi `telegram_bot/.env` (buat dari `.env.example`, jangan hardcode token di kode Python) dengan `TELEGRAM_BOT_TOKEN` di atas dan `BACKEND_BASE_URL`/`BACKEND_API_KEY` yang selaras dengan `backend/.env`.
 

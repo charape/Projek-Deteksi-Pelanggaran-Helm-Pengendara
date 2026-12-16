@@ -1,6 +1,7 @@
 """Unit & API tests untuk FastAPI backend (kompatibilitas Telegram/API Key + API v1 Mobile)."""
 
 import io
+import os
 from pathlib import Path
 from unittest.mock import patch
 
@@ -8,10 +9,13 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app.config import settings
-from app.database import init_db
-from app.main import app
-from app.schemas import BoundingBox, DetectionItem
+os.environ.setdefault("API_KEY", "test-api-key-untuk-ci-dan-unit-test-123456")
+os.environ.setdefault("JWT_SECRET_KEY", "test-jwt-secret-key-panjang-minimal-32-karakter-aman")
+
+from app.config import Settings, settings, validate_security_settings  # noqa: E402
+from app.database import init_db  # noqa: E402
+from app.main import app  # noqa: E402
+from app.schemas import BoundingBox, DetectionItem  # noqa: E402
 
 client = TestClient(app)
 
@@ -38,6 +42,19 @@ def test_health_endpoint() -> None:
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "ok"
+
+
+def test_security_settings_reject_placeholders_and_short_jwt() -> None:
+    bad_api = Settings(api_key="rahasia-deteksi-helm-2026", jwt_secret_key="a" * 40, _env_file=None)
+    with pytest.raises(RuntimeError, match="API_KEY"):
+        validate_security_settings(bad_api)
+
+    short_jwt = Settings(api_key="kunci-aman-unik-12345", jwt_secret_key="terlalu-pendek", _env_file=None)
+    with pytest.raises(RuntimeError, match="JWT_SECRET_KEY"):
+        validate_security_settings(short_jwt)
+
+    ok_cfg = Settings(api_key="kunci-aman-unik-12345", jwt_secret_key="x" * 36, _env_file=None)
+    validate_security_settings(ok_cfg)
 
 
 def test_detect_requires_valid_api_key() -> None:

@@ -157,9 +157,11 @@ void main() {
       ),
     );
 
+    await tester.ensureVisible(find.text('Ambil Foto'));
     await tester.tap(find.text('Ambil Foto'));
     await tester.pumpAndSettle();
 
+    await tester.ensureVisible(find.text('Pilih Galeri'));
     await tester.tap(find.text('Pilih Galeri'));
     await tester.pumpAndSettle();
 
@@ -195,6 +197,7 @@ void main() {
       ),
     );
 
+    await tester.ensureVisible(find.text('Ambil Foto'));
     await tester.tap(find.text('Ambil Foto'));
     await tester.pumpAndSettle();
 
