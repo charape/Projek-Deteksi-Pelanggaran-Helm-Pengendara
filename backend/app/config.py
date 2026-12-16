@@ -27,8 +27,15 @@ class Settings(BaseSettings):
     model_path: str = str(BACKEND_DIR.parent / "training" / "weights" / "best.pt")
     fallback_model: str = "yolo11n.pt"
     confidence_threshold: float = 0.25
+    rider_min_conf: float = 0.40
+    helmet_min_conf: float = 0.35
+    without_helmet_min_conf: float = 0.45
+    plate_min_conf: float = 0.30
+    head_conflict_iou: float = 0.30
+    rider_dedup_iou: float = 0.50
     max_file_size_mb: int = 10
     ocr_languages: str = "en"
+    telegram_bot_username: str = "DeteksiPelanggaran_bot"
     host: str = "0.0.0.0"
     port: int = 8000
 

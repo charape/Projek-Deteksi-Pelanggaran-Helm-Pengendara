@@ -1,0 +1,135 @@
+"""Pengujian upgrade akurasi deteksi, penghitungan boncengan/spion, dan status verifikasi Telegram."""
+
+import os
+import sys
+from pathlib import Path
+
+os.environ.setdefault("API_KEY", "test-api-key-upgrade-total-2026")
+os.environ.setdefault("JWT_SECRET_KEY", "test-jwt-secret-key-upgrade-total-minimal-32-chars")
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.association import associate_riders, compute_detailed_counts  # noqa: E402
+from app.detector import filter_and_dedup_detections  # noqa: E402
+from app.main import app  # noqa: E402
+from app.schemas import BoundingBox, DetectionItem  # noqa: E402
+
+
+def test_head_conflict_suppression_eliminates_foto1_false_positive():
+    """Skenario Foto 1: 2 pengendara pakai helm + false positive tanpa helm 34.9% & rider duplikat 29.2%."""
+    raw = [
+        DetectionItem(label="rider", confidence=0.911, bbox=BoundingBox(x1=100, y1=80, x2=460, y2=450)),
+        DetectionItem(label="rider", confidence=0.292, bbox=BoundingBox(x1=110, y1=90, x2=440, y2=440)),
+        DetectionItem(label="with_helmet", confidence=0.859, bbox=BoundingBox(x1=220, y1=90, x2=290, y2=160)),
+        DetectionItem(label="with_helmet", confidence=0.453, bbox=BoundingBox(x1=310, y1=95, x2=380, y2=165)),
+        DetectionItem(label="without_helmet", confidence=0.349, bbox=BoundingBox(x1=312, y1=96, x2=378, y2=164)),
+    ]
+    cleaned = filter_and_dedup_detections(raw)
+    labels = [d.label for d in cleaned]
+    assert labels.count("rider") == 1
+    assert labels.count("with_helmet") == 2
+    assert labels.count("without_helmet") == 0
+
+    riders, overall_status, _, _, violations = associate_riders(cleaned)
+    counts = compute_detailed_counts(cleaned, riders)
+    assert overall_status == "with_helmet"
+    assert violations == 0
+    assert counts["rider_count"] == 2
+    assert counts["vehicle_count"] == 1
+    assert counts["is_pillion"] is True
+    assert counts["pillion_count"] == 1
+    assert counts["helmet_count"] == 2
+    assert counts["without_helmet_count"] == 0
+
+
+def test_head_conflict_even_when_without_helmet_above_threshold():
+    """Jika with_helmet dan without_helmet menumpuk di kepala sama, hanya 1 yang dipertahankan."""
+    raw = [
+        DetectionItem(label="with_helmet", confidence=0.72, bbox=BoundingBox(x1=200, y1=50, x2=270, y2=120)),
+        DetectionItem(label="without_helmet", confidence=0.68, bbox=BoundingBox(x1=205, y1=52, x2=268, y2=118)),
+    ]
+    cleaned = filter_and_dedup_detections(raw)
+    assert len(cleaned) == 1
+    assert cleaned[0].label == "with_helmet"
+
+
+def test_mirror_counts_and_status_formatting():
+    rider_box = DetectionItem(label="rider", confidence=0.90, bbox=BoundingBox(x1=100, y1=50, x2=350, y2=420))
+    helmet_box = DetectionItem(label="with_helmet", confidence=0.88, bbox=BoundingBox(x1=180, y1=60, x2=250, y2=130))
+    spion_l = DetectionItem(label="spion", confidence=0.70, bbox=BoundingBox(x1=110, y1=160, x2=140, y2=185))
+    spion_r = DetectionItem(label="spion", confidence=0.68, bbox=BoundingBox(x1=310, y1=160, x2=340, y2=185))
+
+    riders, _, _, _, _ = associate_riders([rider_box, helmet_box])
+    c0 = compute_detailed_counts([rider_box, helmet_box], riders)
+    assert c0["mirror_count"] == 0 and c0["mirror_status"] == "Tidak Terdeteksi"
+
+    c1 = compute_detailed_counts([rider_box, helmet_box, spion_l], riders)
+    assert c1["mirror_count"] == 1 and "1 Spion" in c1["mirror_status"]
+
+    c2 = compute_detailed_counts([rider_box, helmet_box, spion_l, spion_r], riders)
+    assert c2["mirror_count"] == 2 and "Lengkap" in c2["mirror_status"]
+
+
+def test_telegram_link_sets_profile_verified_fields_and_unlink(tmp_path, monkeypatch):
+    from app.config import settings
+    from app.database import init_db
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "upgrade_test.db"))
+    init_db()
+
+    client = TestClient(app)
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "name": "Petugas Verif",
+            "nip": "19950505",
+            "phone": "0812333444",
+            "email": "verif_tg_upgrade@cekhelm.test",
+            "location": "Pos Tengah",
+            "password": "PasswordKuat123!",
+        },
+    )
+    assert reg.status_code in (200, 201)
+    token = reg.json()["access_token"]
+    assert reg.json()["user"]["telegram_linked"] is False
+
+    lc = client.post(
+        "/api/v1/telegram/link-code",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert lc.status_code == 200
+    code_data = lc.json()
+    assert len(code_data["code"]) == 6
+    assert "t.me/" in code_data["deep_link_url"]
+
+    linked = client.post(
+        "/api/v1/telegram/link",
+        headers={"X-API-Key": settings.api_key},
+        json={
+            "chat_id": "9988776655",
+            "code": code_data["code"],
+            "telegram_username": "@petugas_verif",
+        },
+    )
+    assert linked.status_code == 200
+    assert linked.json()["user"]["telegram_linked"] is True
+    assert linked.json()["user"]["telegram_username"] == "petugas_verif"
+
+    prof = client.get("/api/v1/profile", headers={"Authorization": f"Bearer {token}"})
+    assert prof.status_code == 200
+    assert prof.json()["telegram_linked"] is True
+    assert prof.json()["telegram_username"] == "petugas_verif"
+
+    unlinked = client.delete(
+        "/api/v1/telegram/unlink",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert unlinked.status_code == 200
+    assert unlinked.json()["removed"] is True
+
+    prof2 = client.get("/api/v1/profile", headers={"Authorization": f"Bearer {token}"})
+    assert prof2.json()["telegram_linked"] is False

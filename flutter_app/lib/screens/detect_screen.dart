@@ -187,8 +187,8 @@ class _DetectScreenState extends State<DetectScreen> {
         .pickImage(
           source: source,
           preferredCameraDevice: CameraDevice.rear,
-          imageQuality: 90,
-          maxWidth: 1600,
+          imageQuality: 95,
+          maxWidth: 2048,
         )
         .timeout(const Duration(seconds: 60));
 
@@ -370,7 +370,7 @@ class _DetectScreenState extends State<DetectScreen> {
       body: SafeArea(
         child: SingleChildScrollView(
           physics: AppTheme.platformScrollPhysics,
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 104),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -689,7 +689,7 @@ class _StatusSummaryCard extends StatelessWidget {
                     value: '${record.riderCount}',
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: _CountChip(
                     label: 'Pakai Helm',
@@ -697,12 +697,46 @@ class _StatusSummaryCard extends StatelessWidget {
                     valueColor: AppColors.compliant,
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: _CountChip(
                     label: 'Tanpa Helm',
                     value: '${record.withoutHelmetCount}',
                     valueColor: AppColors.violation,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: _CountChip(
+                    label: 'Boncengan',
+                    value: record.isPillion
+                        ? 'Ya (${record.pillionCount})'
+                        : 'Tidak',
+                    valueColor: record.isPillion ? AppColors.primaryBlue : null,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _CountChip(
+                    label: 'Spion',
+                    value: '${record.mirrorCount}',
+                    valueColor: record.mirrorCount >= 2
+                        ? AppColors.compliant
+                        : AppColors.accentViolet,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _CountChip(
+                    label: 'Pelanggaran',
+                    value: '${record.violationsCount}',
+                    valueColor: record.violationsCount > 0
+                        ? AppColors.violation
+                        : AppColors.compliant,
                   ),
                 ),
               ],
@@ -745,7 +779,7 @@ class _MultiRiderSummaryCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Pengendara ${i + 1}',
+                          i == 0 ? 'Pengemudi' : 'Boncengan #$i',
                           style: theme.textTheme.bodyMedium?.copyWith(
                             fontWeight: FontWeight.w700,
                           ),

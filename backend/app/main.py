@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from PIL import Image
 
-from .association import associate_riders
+from .association import associate_riders, compute_detailed_counts
 from .auth_utils import get_current_user
 from .config import settings, validate_security_settings
 from .database import cleanup_expired_detections, create_detection_record, init_db
@@ -98,15 +98,14 @@ def _summarize_detections(
         ocr_meta,
     )
 
-    rider_count = len(riders) if riders else sum(1 for d in detections if d.label == "rider")
+    counts = compute_detailed_counts(detections, riders)
+    rider_count = counts["rider_count"]
     helmet_boxes = [d for d in detections if d.label == "with_helmet"]
     no_helmet_boxes = [d for d in detections if d.label == "without_helmet"]
     plate_boxes = [d for d in detections if d.label == "number_plate"]
 
-    helmet_count = len(helmet_boxes)
-    without_helmet_count = len(no_helmet_boxes)
-    if rider_count == 0 and (helmet_count > 0 or without_helmet_count > 0):
-        rider_count = helmet_count + without_helmet_count
+    helmet_count = counts["helmet_count"]
+    without_helmet_count = counts["without_helmet_count"]
 
     effective_status = assoc_status if riders else helmet_status
     helmet_detected = effective_status == "with_helmet"
@@ -122,8 +121,14 @@ def _summarize_detections(
         "riders": riders,
         "helmet_status": effective_status,
         "rider_count": rider_count,
+        "vehicle_count": counts["vehicle_count"],
+        "is_pillion": counts["is_pillion"],
+        "pillion_count": counts["pillion_count"],
         "helmet_count": helmet_count,
         "without_helmet_count": without_helmet_count,
+        "plate_count": counts["plate_count"],
+        "mirror_count": counts["mirror_count"],
+        "mirror_status": counts["mirror_status"],
         "violations_count": assoc_violations,
         "helmet_detected": helmet_detected,
         "helmet_confidence": helmet_confidence,
@@ -230,8 +235,14 @@ async def detect_helmet_and_plate(
         helmet_status=summary["helmet_status"],
         helmet_detected=summary["helmet_detected"],
         rider_count=summary["rider_count"],
+        vehicle_count=summary["vehicle_count"],
+        is_pillion=summary["is_pillion"],
+        pillion_count=summary["pillion_count"],
         helmet_count=summary["helmet_count"],
         without_helmet_count=summary["without_helmet_count"],
+        plate_count=summary["plate_count"],
+        mirror_count=summary["mirror_count"],
+        mirror_status=summary["mirror_status"],
         helmet_confidence=summary["helmet_confidence"],
         plate_confidence=summary["plate_confidence"],
         processing_time_ms=elapsed_ms,
@@ -248,6 +259,7 @@ async def detect_mobile_authenticated(
     file: UploadFile = File(..., description="Foto pengendara dari kamera atau galeri HP"),
     location: str = Form(default="", description="Lokasi atau pos tugas pemeriksaan"),
     notes: str = Form(default="", description="Catatan tambahan pemeriksaan"),
+    source: str = Form(default="mobile", description="Sumber pemeriksaan: mobile | telegram"),
     current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> DetectResponse:
     """Endpoint utama aplikasi mobile: jalankan YOLOv11 + OCR, simpan foto privat, dan catat riwayat."""
@@ -272,10 +284,11 @@ async def detect_mobile_authenticated(
     ]
 
     effective_location = location.strip() or current_user.get("location", "")
+    clean_source = source.strip().lower() if source.strip().lower() in ("mobile", "telegram") else "mobile"
     record = create_detection_record(
         record_id=record_id,
         user_id=current_user["id"],
-        source="mobile",
+        source=clean_source,
         image_url=image_url,
         image_filename=image_filename,
         image_width=width,
@@ -283,8 +296,14 @@ async def detect_mobile_authenticated(
         helmet_status=summary["helmet_status"],
         helmet_detected=summary["helmet_detected"],
         rider_count=summary["rider_count"],
+        vehicle_count=summary["vehicle_count"],
+        is_pillion=summary["is_pillion"],
+        pillion_count=summary["pillion_count"],
         helmet_count=summary["helmet_count"],
         without_helmet_count=summary["without_helmet_count"],
+        plate_count=summary["plate_count"],
+        mirror_count=summary["mirror_count"],
+        mirror_status=summary["mirror_status"],
         violations_count=summary["violations_count"],
         helmet_confidence=summary["helmet_confidence"],
         plate_number=summary["plate_number"],
@@ -314,8 +333,14 @@ async def detect_mobile_authenticated(
         helmet_status=summary["helmet_status"],
         helmet_detected=summary["helmet_detected"],
         rider_count=summary["rider_count"],
+        vehicle_count=summary["vehicle_count"],
+        is_pillion=summary["is_pillion"],
+        pillion_count=summary["pillion_count"],
         helmet_count=summary["helmet_count"],
         without_helmet_count=summary["without_helmet_count"],
+        plate_count=summary["plate_count"],
+        mirror_count=summary["mirror_count"],
+        mirror_status=summary["mirror_status"],
         helmet_confidence=summary["helmet_confidence"],
         plate_confidence=summary["plate_confidence"],
         location=effective_location,

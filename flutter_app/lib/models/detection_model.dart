@@ -59,6 +59,8 @@ class DetectionBox {
         return plateText != null && plateText!.isNotEmpty
             ? 'Plat: $plateText'
             : 'Plat Nomor';
+      case 'spion':
+        return 'Spion';
       default:
         return label;
     }
@@ -126,8 +128,14 @@ class DetectionRecord {
   final String helmetStatus;
   final bool helmetDetected;
   final int riderCount;
+  final int vehicleCount;
+  final bool isPillion;
+  final int pillionCount;
   final int helmetCount;
   final int withoutHelmetCount;
+  final int plateCount;
+  final int mirrorCount;
+  final String mirrorStatus;
   final double helmetConfidence;
   final String plateNumber;
   final String plateRegion;
@@ -150,8 +158,14 @@ class DetectionRecord {
     required this.helmetStatus,
     required this.helmetDetected,
     this.riderCount = 0,
+    this.vehicleCount = 0,
+    this.isPillion = false,
+    this.pillionCount = 0,
     this.helmetCount = 0,
     this.withoutHelmetCount = 0,
+    this.plateCount = 0,
+    this.mirrorCount = 0,
+    this.mirrorStatus = 'Tidak Terdeteksi',
     this.helmetConfidence = 0.0,
     this.plateNumber = '',
     this.plateRegion = '',
@@ -194,8 +208,14 @@ class DetectionRecord {
       helmetStatus: helmetStatus,
       helmetDetected: json['helmet_detected'] == true || helmetStatus == 'with_helmet',
       riderCount: (json['rider_count'] as num?)?.toInt() ?? 0,
+      vehicleCount: (json['vehicle_count'] as num?)?.toInt() ?? 0,
+      isPillion: json['is_pillion'] == true || json['is_pillion'] == 1,
+      pillionCount: (json['pillion_count'] as num?)?.toInt() ?? 0,
       helmetCount: (json['helmet_count'] as num?)?.toInt() ?? 0,
       withoutHelmetCount: (json['without_helmet_count'] as num?)?.toInt() ?? 0,
+      plateCount: (json['plate_count'] as num?)?.toInt() ?? 0,
+      mirrorCount: (json['mirror_count'] as num?)?.toInt() ?? 0,
+      mirrorStatus: (json['mirror_status'] ?? 'Tidak Terdeteksi').toString(),
       violationsCount: (json['violations_count'] as num?)?.toInt() ?? 0,
       helmetConfidence: (json['helmet_confidence'] as num?)?.toDouble() ?? 0.0,
       plateNumber: plateNumber,
@@ -235,8 +255,14 @@ class DetectionRecord {
       helmetStatus: helmetStatus,
       helmetDetected: helmetDetected,
       riderCount: riderCount,
+      vehicleCount: vehicleCount,
+      isPillion: isPillion,
+      pillionCount: pillionCount,
       helmetCount: helmetCount,
       withoutHelmetCount: withoutHelmetCount,
+      plateCount: plateCount,
+      mirrorCount: mirrorCount,
+      mirrorStatus: mirrorStatus,
       helmetConfidence: helmetConfidence,
       plateNumber: nextPlate,
       plateRegion: plateRegion ??

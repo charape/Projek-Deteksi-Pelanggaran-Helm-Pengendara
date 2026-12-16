@@ -255,7 +255,13 @@ class _HistoryScreenState extends State<HistoryScreen> {
                             _DetailRow(
                               label: 'Pengendara / Helm',
                               value:
-                                  '${record.riderCount} pengendara • ${record.helmetCount} pakai helm',
+                                  '${record.riderCount} orang • ${record.helmetCount} pakai helm • ${record.withoutHelmetCount} tanpa helm',
+                            ),
+                            const Divider(height: 20),
+                            _DetailRow(
+                              label: 'Boncengan / Spion',
+                              value:
+                                  '${record.isPillion ? 'Boncengan (${record.pillionCount})' : 'Sendiri'} • ${record.mirrorStatus}',
                             ),
                           ],
                         ),
@@ -437,7 +443,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           )
                         : ListView.separated(
                             physics: AppTheme.platformScrollPhysics,
-                            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+                            padding: const EdgeInsets.fromLTRB(20, 4, 20, 104),
                             itemCount: detection.history.length,
                             separatorBuilder: (_, _) => const SizedBox(height: 10),
                             itemBuilder: (context, index) {

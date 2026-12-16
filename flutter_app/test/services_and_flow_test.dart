@@ -10,8 +10,11 @@ import 'package:helmet_plate_detector/models/detection_model.dart';
 import 'package:helmet_plate_detector/models/user_model.dart';
 import 'package:helmet_plate_detector/providers/auth_provider.dart';
 import 'package:helmet_plate_detector/providers/detection_provider.dart';
+import 'package:helmet_plate_detector/providers/theme_provider.dart';
 import 'package:helmet_plate_detector/screens/history_screen.dart';
 import 'package:helmet_plate_detector/screens/login_screen.dart';
+import 'package:helmet_plate_detector/screens/main_navigation_screen.dart';
+import 'package:helmet_plate_detector/screens/profile_screen.dart';
 import 'package:helmet_plate_detector/screens/splash_screen.dart';
 import 'package:helmet_plate_detector/services/auth_service.dart';
 import 'package:helmet_plate_detector/services/detection_service.dart';
@@ -85,8 +88,18 @@ class _FakeResetAuthProvider extends AuthProvider {
 }
 
 class _FakeHistoryAuthProvider extends AuthProvider {
+  final UserModel? _fakeUser;
+
+  _FakeHistoryAuthProvider({UserModel? user}) : _fakeUser = user;
+
   @override
   String? get accessToken => 'fake-jwt-token';
+
+  @override
+  UserModel? get user => _fakeUser;
+
+  @override
+  Future<void> refreshProfile() async {}
 }
 
 class _SpyDetectionProvider extends DetectionProvider {
@@ -451,6 +464,130 @@ void main() {
 
       expect(fakeAuth.submittedCode, 'A7K9M2');
       expect(fakeAuth.submittedNewPassword, 'sandibaru123');
+    });
+  });
+
+  group('Upgrade Total: Model, Profil Verifikasi Telegram ✅ & Navigasi Animasi', () {
+    test('UserModel dan DetectionRecord memparsing field Telegram & spion/boncengan', () {
+      final user = UserModel.fromJson({
+        ..._sampleUserJson(),
+        'auth_provider': 'google',
+        'telegram_linked': true,
+        'telegram_username': 'petugas_uji',
+        'telegram_chat_id': '777888',
+        'telegram_linked_at': '2026-12-16T12:00:00Z',
+      });
+      expect(user.telegramLinked, isTrue);
+      expect(user.telegramUsername, 'petugas_uji');
+      expect(user.telegramChatId, '777888');
+      expect(user.authProvider, 'google');
+
+      final record = DetectionRecord.fromJson({
+        ..._sampleDetectionJson(status: 'patuh'),
+        'rider_count': 2,
+        'vehicle_count': 1,
+        'is_pillion': true,
+        'pillion_count': 1,
+        'helmet_count': 2,
+        'no_helmet_count': 0,
+        'plate_count': 1,
+        'mirror_count': 2,
+        'mirror_status': 'lengkap',
+        'detections': const [
+          {
+            'label': 'spion',
+            'confidence': 0.85,
+            'bbox': {'x1': 10, 'y1': 20, 'x2': 40, 'y2': 50},
+          },
+        ],
+      });
+      expect(record.riderCount, 2);
+      expect(record.vehicleCount, 1);
+      expect(record.isPillion, isTrue);
+      expect(record.pillionCount, 1);
+      expect(record.mirrorCount, 2);
+      expect(record.mirrorStatus, 'lengkap');
+      expect(record.boxes.first.displayLabel, 'Spion');
+    });
+
+    testWidgets('ProfileScreen menampilkan badge Telegram Terverifikasi ✅ saat sudah terhubung',
+        (WidgetTester tester) async {
+      final verifiedUser = UserModel.fromJson({
+        ..._sampleUserJson(),
+        'auth_provider': 'google',
+        'telegram_linked': true,
+        'telegram_username': 'ilhams_officer',
+        'telegram_chat_id': '999111',
+      });
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AuthProvider>(
+              create: (_) => _FakeHistoryAuthProvider(user: verifiedUser),
+            ),
+            ChangeNotifierProvider<ThemeProvider>(
+              create: (_) => ThemeProvider(),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            home: const ProfileScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Telegram Terverifikasi ✅'), findsWidgets);
+      expect(find.textContaining('@ilhams_officer'), findsWidgets);
+      expect(find.textContaining('Google Terhubung ✅'), findsOneWidget);
+    });
+
+    testWidgets('MainNavigationScreen berpindah antar 4 tab dengan animasi di mode gelap',
+        (WidgetTester tester) async {
+      final verifiedUser = UserModel.fromJson({
+        ..._sampleUserJson(),
+        'telegram_linked': true,
+      });
+      final spy = _SpyDetectionProvider([
+        DetectionRecord.fromJson(_sampleDetectionJson()),
+      ]);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AuthProvider>(
+              create: (_) => _FakeHistoryAuthProvider(user: verifiedUser),
+            ),
+            ChangeNotifierProvider<DetectionProvider>.value(value: spy),
+            ChangeNotifierProvider<ThemeProvider>(
+              create: (_) => ThemeProvider(),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: ThemeMode.dark,
+            home: const MainNavigationScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Beranda'), findsWidgets);
+      await tester.tap(find.text('Deteksi').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Pemeriksaan'), findsOneWidget);
+
+      await tester.tap(find.text('Riwayat').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Riwayat Pemeriksaan'), findsOneWidget);
+
+      await tester.tap(find.text('Profil').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Petugas Uji'), findsOneWidget);
+      expect(find.textContaining('Telegram Terverifikasi ✅'), findsWidgets);
     });
   });
 }

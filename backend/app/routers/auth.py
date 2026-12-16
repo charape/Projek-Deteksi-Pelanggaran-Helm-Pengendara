@@ -25,6 +25,7 @@ from ..database import (
     create_user,
     get_latest_active_password_reset,
     get_refresh_token_record,
+    get_telegram_link_by_user_id,
     get_user_by_email,
     get_user_by_id,
     get_user_by_provider_sub,
@@ -58,6 +59,7 @@ RESET_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 def build_user_profile_response(user: Dict[str, Any]) -> UserProfileResponse:
     stats = get_user_stats(user["id"])
+    tg_link = get_telegram_link_by_user_id(user["id"])
     return UserProfileResponse(
         id=user["id"],
         name=user["name"],
@@ -69,6 +71,10 @@ def build_user_profile_response(user: Dict[str, Any]) -> UserProfileResponse:
         avatar_url=user.get("avatar_url", ""),
         auth_provider=user.get("auth_provider", "email"),
         is_verified=bool(user.get("is_verified", 1)),
+        telegram_linked=tg_link is not None,
+        telegram_username=(tg_link or {}).get("telegram_username", ""),
+        telegram_chat_id=(tg_link or {}).get("chat_id", ""),
+        telegram_linked_at=(tg_link or {}).get("linked_at", ""),
         created_at=user["created_at"],
         total_inspections=stats["total_inspections"],
         compliant_count=stats["compliant_count"],

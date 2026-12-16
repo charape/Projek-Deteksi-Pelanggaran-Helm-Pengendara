@@ -9,6 +9,10 @@ class UserModel {
   final String avatarUrl;
   final String authProvider;
   final bool isVerified;
+  final bool telegramLinked;
+  final String telegramUsername;
+  final String telegramChatId;
+  final String telegramLinkedAt;
   final DateTime? createdAt;
   final int totalInspections;
   final int compliantCount;
@@ -25,6 +29,10 @@ class UserModel {
     this.avatarUrl = '',
     this.authProvider = 'email',
     this.isVerified = true,
+    this.telegramLinked = false,
+    this.telegramUsername = '',
+    this.telegramChatId = '',
+    this.telegramLinkedAt = '',
     this.createdAt,
     this.totalInspections = 0,
     this.compliantCount = 0,
@@ -59,6 +67,10 @@ class UserModel {
       avatarUrl: (json['avatar_url'] ?? '').toString(),
       authProvider: (json['auth_provider'] ?? 'email').toString(),
       isVerified: json['is_verified'] == true || json['is_verified'] == 1,
+      telegramLinked: json['telegram_linked'] == true || json['telegram_linked'] == 1,
+      telegramUsername: (json['telegram_username'] ?? '').toString(),
+      telegramChatId: (json['telegram_chat_id'] ?? '').toString(),
+      telegramLinkedAt: (json['telegram_linked_at'] ?? '').toString(),
       createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at'].toString())
           : null,
@@ -79,6 +91,10 @@ class UserModel {
         'avatar_url': avatarUrl,
         'auth_provider': authProvider,
         'is_verified': isVerified,
+        'telegram_linked': telegramLinked,
+        'telegram_username': telegramUsername,
+        'telegram_chat_id': telegramChatId,
+        'telegram_linked_at': telegramLinkedAt,
         'created_at': createdAt?.toIso8601String(),
         'total_inspections': totalInspections,
         'compliant_count': compliantCount,
@@ -95,6 +111,10 @@ class UserModel {
     String? avatarUrl,
     String? authProvider,
     bool? isVerified,
+    bool? telegramLinked,
+    String? telegramUsername,
+    String? telegramChatId,
+    String? telegramLinkedAt,
     DateTime? createdAt,
     int? totalInspections,
     int? compliantCount,
@@ -111,6 +131,10 @@ class UserModel {
       avatarUrl: avatarUrl ?? this.avatarUrl,
       authProvider: authProvider ?? this.authProvider,
       isVerified: isVerified ?? this.isVerified,
+      telegramLinked: telegramLinked ?? this.telegramLinked,
+      telegramUsername: telegramUsername ?? this.telegramUsername,
+      telegramChatId: telegramChatId ?? this.telegramChatId,
+      telegramLinkedAt: telegramLinkedAt ?? this.telegramLinkedAt,
       createdAt: createdAt ?? this.createdAt,
       totalInspections: totalInspections ?? this.totalInspections,
       compliantCount: compliantCount ?? this.compliantCount,

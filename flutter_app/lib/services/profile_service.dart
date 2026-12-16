@@ -138,7 +138,7 @@ class ProfileService {
     }
   }
 
-  Future<String> generateTelegramLinkCode(String token) async {
+  Future<Map<String, String>> generateTelegramLinkDetails(String token) async {
     try {
       final resp = await _client
           .post(
@@ -154,7 +154,40 @@ class ProfileService {
         );
       }
       final body = jsonDecode(resp.body) as Map<String, dynamic>;
-      return (body['code'] ?? '').toString();
+      return {
+        'code': (body['code'] ?? '').toString(),
+        'bot_username': (body['bot_username'] ?? 'DeteksiPelanggaran_bot').toString(),
+        'deep_link_url': (body['deep_link_url'] ?? '').toString(),
+      };
+    } on SocketException {
+      throw const ApiException('Tidak dapat terhubung ke server.');
+    } on http.ClientException {
+      throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
+    } on TimeoutException {
+      throw const ApiException('Waktu koneksi habis.');
+    }
+  }
+
+  Future<String> generateTelegramLinkCode(String token) async {
+    final details = await generateTelegramLinkDetails(token);
+    return details['code'] ?? '';
+  }
+
+  Future<void> unlinkTelegram(String token) async {
+    try {
+      final resp = await _client
+          .delete(
+            Uri.parse('${ApiConfig.baseUrl}/api/v1/telegram/unlink'),
+            headers: _headers(token),
+          )
+          .timeout(ApiConfig.requestTimeout);
+
+      if (resp.statusCode != 200) {
+        throw ApiException(
+          _extractError(resp.body, 'Gagal memutuskan tautan Telegram.'),
+          statusCode: resp.statusCode,
+        );
+      }
     } on SocketException {
       throw const ApiException('Tidak dapat terhubung ke server.');
     } on http.ClientException {

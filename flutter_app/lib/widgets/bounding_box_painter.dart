@@ -24,6 +24,8 @@ class BoundingBoxPainter extends CustomPainter {
         return AppColors.primaryBlue;
       case 'rider':
         return AppColors.warning;
+      case 'spion':
+        return AppColors.accentViolet;
       default:
         return Colors.blueGrey;
     }
@@ -35,13 +37,14 @@ class BoundingBoxPainter extends CustomPainter {
 
     final scaleX = size.width / imageWidth;
     final scaleY = size.height / imageHeight;
+    final counters = <String, int>{};
 
     for (final det in detections) {
       final color = _colorForLabel(det.label);
       final paint = Paint()
         ..color = color
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.4;
+        ..strokeWidth = 2.6;
 
       final rect = Rect.fromLTRB(
         (det.bbox.x1 * scaleX).clamp(0.0, size.width),
@@ -50,38 +53,44 @@ class BoundingBoxPainter extends CustomPainter {
         (det.bbox.y2 * scaleY).clamp(0.0, size.height),
       );
       canvas.drawRRect(
-        RRect.fromRectAndRadius(rect, const Radius.circular(4)),
+        RRect.fromRectAndRadius(rect, const Radius.circular(6)),
         paint,
       );
 
-      final text =
-          '${det.displayLabel} (${(det.confidence * 100).toStringAsFixed(0)}%)';
+      final nextCount = (counters[det.label] ?? 0) + 1;
+      counters[det.label] = nextCount;
+      // Label bersih tanpa angka persen (%) — sinkron dengan anotator Bot Telegram
+      final text = det.label == 'rider'
+          ? 'Pengendara #$nextCount'
+          : (det.label == 'spion' ? 'Spion #$nextCount' : det.displayLabel);
+
       final textPainter = TextPainter(
         text: TextSpan(
           text: text,
           style: const TextStyle(
             color: Colors.white,
             fontSize: 11,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.1,
           ),
         ),
         textDirection: TextDirection.ltr,
       )..layout(maxWidth: size.width);
 
       final labelTop = (rect.top - textPainter.height - 6).clamp(0.0, size.height);
-      final maxLeft = (size.width - textPainter.width - 10).clamp(0.0, size.width);
+      final maxLeft = (size.width - textPainter.width - 12).clamp(0.0, size.width);
       final labelRect = Rect.fromLTWH(
         rect.left.clamp(0.0, maxLeft),
         labelTop,
-        textPainter.width + 10,
-        textPainter.height + 4,
+        textPainter.width + 12,
+        textPainter.height + 5,
       );
 
       canvas.drawRRect(
-        RRect.fromRectAndRadius(labelRect, const Radius.circular(4)),
+        RRect.fromRectAndRadius(labelRect, const Radius.circular(6)),
         Paint()..color = color,
       );
-      textPainter.paint(canvas, Offset(labelRect.left + 5, labelRect.top + 2));
+      textPainter.paint(canvas, Offset(labelRect.left + 6, labelRect.top + 2.5));
     }
   }
 

@@ -56,8 +56,14 @@ class DetectResponse(BaseModel):
     )
     helmet_detected: bool = False
     rider_count: int = 0
+    vehicle_count: int = 0
+    is_pillion: bool = False
+    pillion_count: int = 0
     helmet_count: int = 0
     without_helmet_count: int = 0
+    plate_count: int = 0
+    mirror_count: int = 0
+    mirror_status: str = "Tidak Terdeteksi"
     helmet_confidence: float = 0.0
     plate_confidence: float = 0.0
     location: str = ""
@@ -87,6 +93,10 @@ class UserProfileResponse(BaseModel):
     avatar_url: str = ""
     auth_provider: str = "email"
     is_verified: bool = True
+    telegram_linked: bool = False
+    telegram_username: str = ""
+    telegram_chat_id: str = ""
+    telegram_linked_at: str = ""
     created_at: str
     total_inspections: int = 0
     compliant_count: int = 0
@@ -165,8 +175,14 @@ class HistoryItemResponse(BaseModel):
     helmet_status: str
     helmet_detected: bool
     rider_count: int = 0
+    vehicle_count: int = 0
+    is_pillion: bool = False
+    pillion_count: int = 0
     helmet_count: int = 0
     without_helmet_count: int = 0
+    plate_count: int = 0
+    mirror_count: int = 0
+    mirror_status: str = "Tidak Terdeteksi"
     violations_count: int = 0
     helmet_confidence: float = 0.0
     plate_number: str = ""
@@ -207,11 +223,18 @@ class DashboardSummaryResponse(BaseModel):
 class TelegramLinkCodeResponse(BaseModel):
     code: str
     expires_in_seconds: int
+    bot_username: str = ""
+    deep_link_url: str = ""
 
 
 class TelegramLinkRequest(BaseModel):
     chat_id: str = Field(..., min_length=1, max_length=64)
     code: str = Field(..., min_length=6, max_length=6)
+    telegram_username: str = Field(default="", max_length=100)
+
+
+class TelegramUnlinkChatRequest(BaseModel):
+    chat_id: str = Field(..., min_length=1, max_length=64)
 
 
 class TelegramLinkSessionResponse(BaseModel):

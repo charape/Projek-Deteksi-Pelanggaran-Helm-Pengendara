@@ -99,6 +99,30 @@ def _apply_migrations(conn: sqlite3.Connection) -> None:
             "INSERT OR IGNORE INTO schema_version (version, applied_at) VALUES (2, ?)",
             (utc_now_iso(),),
         )
+        current_version = 2
+
+    if current_version < 3:
+        tl_cols = _table_columns(conn, "telegram_links")
+        if "telegram_username" not in tl_cols:
+            conn.execute(
+                "ALTER TABLE telegram_links ADD COLUMN telegram_username TEXT NOT NULL DEFAULT '';"
+            )
+        det_cols = _table_columns(conn, "detections")
+        for col_name, col_ddl in (
+            ("vehicle_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("is_pillion", "INTEGER NOT NULL DEFAULT 0"),
+            ("pillion_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("plate_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("mirror_count", "INTEGER NOT NULL DEFAULT 0"),
+            ("mirror_status", "TEXT NOT NULL DEFAULT 'Tidak Terdeteksi'"),
+        ):
+            if col_name not in det_cols:
+                conn.execute(f"ALTER TABLE detections ADD COLUMN {col_name} {col_ddl};")
+
+        conn.execute(
+            "INSERT OR IGNORE INTO schema_version (version, applied_at) VALUES (3, ?)",
+            (utc_now_iso(),),
+        )
 
 
 def init_db() -> None:
@@ -436,6 +460,7 @@ def mark_password_reset_used(reset_id: str) -> None:
 
 def _hydrate_detection_row(row: Dict[str, Any]) -> Dict[str, Any]:
     row["helmet_detected"] = bool(row.get("helmet_detected", 0))
+    row["is_pillion"] = bool(row.get("is_pillion", 0))
     for col, key in (
         ("plate_numbers_json", "plate_numbers"),
         ("boxes_json", "boxes"),
@@ -460,8 +485,14 @@ def create_detection_record(
     helmet_status: str,
     helmet_detected: bool,
     rider_count: int,
+    vehicle_count: int = 0,
+    is_pillion: bool = False,
+    pillion_count: int = 0,
     helmet_count: int,
     without_helmet_count: int,
+    plate_count: int = 0,
+    mirror_count: int = 0,
+    mirror_status: str = "Tidak Terdeteksi",
     violations_count: int = 0,
     helmet_confidence: float,
     plate_number: str,
@@ -481,10 +512,11 @@ def create_detection_record(
             """
             INSERT INTO detections (
                 id, user_id, source, image_url, image_filename, image_width, image_height,
-                helmet_status, helmet_detected, rider_count, helmet_count, without_helmet_count,
+                helmet_status, helmet_detected, rider_count, vehicle_count, is_pillion, pillion_count,
+                helmet_count, without_helmet_count, plate_count, mirror_count, mirror_status,
                 violations_count, helmet_confidence, plate_number, plate_region, plate_confidence,
                 plate_numbers_json, boxes_json, riders_json, location, notes, processing_time_ms, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 rec_id,
@@ -497,8 +529,14 @@ def create_detection_record(
                 helmet_status,
                 1 if helmet_detected else 0,
                 rider_count,
+                vehicle_count,
+                1 if is_pillion else 0,
+                pillion_count,
                 helmet_count,
                 without_helmet_count,
+                plate_count,
+                mirror_count,
+                mirror_status,
                 violations_count,
                 helmet_confidence,
                 plate_number,
@@ -671,10 +709,15 @@ def create_telegram_link_code(user_id: str, code: str, expires_at_iso: str) -> N
         )
 
 
-def consume_telegram_link_code(code: str, chat_id: str) -> Optional[Dict[str, Any]]:
+def consume_telegram_link_code(
+    code: str,
+    chat_id: str,
+    telegram_username: str = "",
+) -> Optional[Dict[str, Any]]:
     now = utc_now_iso()
     clean_code = code.strip()
     clean_chat_id = str(chat_id).strip()
+    clean_username = telegram_username.strip().lstrip("@")
     with get_db() as conn:
         row = conn.execute(
             """
@@ -691,15 +734,18 @@ def consume_telegram_link_code(code: str, chat_id: str) -> Optional[Dict[str, An
             "UPDATE telegram_link_codes SET used = 1 WHERE code = ?",
             (clean_code,),
         )
+        # Hapus link lama untuk user_id ini agar 1 akun terhubung bersih ke 1 chat Telegram terbaru
+        conn.execute("DELETE FROM telegram_links WHERE user_id = ? AND chat_id != ?", (user_id, clean_chat_id))
         conn.execute(
             """
-            INSERT INTO telegram_links (chat_id, user_id, linked_at)
-            VALUES (?, ?, ?)
+            INSERT INTO telegram_links (chat_id, user_id, telegram_username, linked_at)
+            VALUES (?, ?, ?, ?)
             ON CONFLICT(chat_id) DO UPDATE SET
                 user_id = excluded.user_id,
+                telegram_username = excluded.telegram_username,
                 linked_at = excluded.linked_at
             """,
-            (clean_chat_id, user_id, now),
+            (clean_chat_id, user_id, clean_username, now),
         )
         user_row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
     return _row_to_dict(user_row)
@@ -710,7 +756,7 @@ def get_telegram_link_by_chat_id(chat_id: str) -> Optional[Dict[str, Any]]:
     with get_db() as conn:
         row = conn.execute(
             """
-            SELECT tl.chat_id, tl.linked_at, u.*
+            SELECT tl.chat_id, tl.telegram_username, tl.linked_at, u.*
             FROM telegram_links tl
             JOIN users u ON u.id = tl.user_id
             WHERE tl.chat_id = ?
@@ -718,3 +764,30 @@ def get_telegram_link_by_chat_id(chat_id: str) -> Optional[Dict[str, Any]]:
             (clean_chat_id,),
         ).fetchone()
     return _row_to_dict(row)
+
+
+def get_telegram_link_by_user_id(user_id: str) -> Optional[Dict[str, Any]]:
+    with get_db() as conn:
+        row = conn.execute(
+            """
+            SELECT chat_id, telegram_username, linked_at
+            FROM telegram_links
+            WHERE user_id = ?
+            ORDER BY linked_at DESC
+            LIMIT 1
+            """,
+            (user_id,),
+        ).fetchone()
+    return _row_to_dict(row)
+
+
+def unlink_telegram_by_user_id(user_id: str) -> bool:
+    with get_db() as conn:
+        cur = conn.execute("DELETE FROM telegram_links WHERE user_id = ?", (user_id,))
+    return cur.rowcount > 0
+
+
+def unlink_telegram_by_chat_id(chat_id: str) -> bool:
+    with get_db() as conn:
+        cur = conn.execute("DELETE FROM telegram_links WHERE chat_id = ?", (str(chat_id).strip(),))
+    return cur.rowcount > 0

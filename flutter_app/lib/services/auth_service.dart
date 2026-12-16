@@ -227,6 +227,18 @@ class AuthService {
     } on TimeoutException {
       throw const ApiException('Waktu koneksi habis. Coba lagi beberapa saat.');
     } catch (e) {
+      final err = e.toString();
+      if (err.contains('ApiException: 10') || err.contains('sign_in_failed')) {
+        throw const ApiException(
+          'Konfigurasi OAuth Android (SHA-1 / Package Name) belum cocok di Google Cloud Console. '
+          'Pastikan email Anda terdaftar sebagai Test User di Google Auth Platform atau masuk dengan Email & Kata Sandi.',
+        );
+      }
+      if (err.contains('network_error')) {
+        throw const ApiException(
+          'Koneksi ke layanan Google terganggu. Periksa jaringan internet Anda dan coba lagi.',
+        );
+      }
       throw ApiException('Masuk dengan Google gagal: $e');
     }
   }
