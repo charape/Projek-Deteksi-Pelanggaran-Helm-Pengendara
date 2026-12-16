@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/constants/api_config.dart';
 import '../core/theme/app_theme.dart';
 import '../providers/auth_provider.dart';
 import '../widgets/helmet_icon.dart';
@@ -22,6 +23,16 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 
   Future<void> _bootstrap() async {
+    if (ApiConfig.isReleaseBaseUrlMissing) {
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => const ReleaseConfigMissingScreen(),
+        ),
+      );
+      return;
+    }
+
     final auth = context.read<AuthProvider>();
     final hasSession = await auth.checkSavedSession();
     if (!mounted) return;
@@ -79,6 +90,56 @@ class _SplashScreenState extends State<SplashScreen> {
                 child: CircularProgressIndicator(strokeWidth: 2.6),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class ReleaseConfigMissingScreen extends StatelessWidget {
+  const ReleaseConfigMissingScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 72,
+                  height: 72,
+                  decoration: BoxDecoration(
+                    color: AppColors.violation,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: const HelmetIcon(size: 38, color: Colors.white),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  'Konfigurasi Server Belum Diatur',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Build rilis CekHelm memerlukan API_BASE_URL server HTTPS yang valid melalui --dart-define-from-file=dart_defines.release.json dan tidak boleh mengarah ke localhost.',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: isDark
+                            ? AppColors.darkTextSecondary
+                            : AppColors.lightTextSecondary,
+                      ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

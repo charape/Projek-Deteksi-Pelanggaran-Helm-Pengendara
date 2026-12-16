@@ -372,7 +372,38 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 onRefresh: () => _reload(),
                 child: detection.isLoadingHistory && detection.history.isEmpty
                     ? const Center(child: CircularProgressIndicator(strokeWidth: 2.5))
-                    : detection.history.isEmpty
+                    : detection.errorMessage != null && detection.history.isEmpty
+                        ? ListView(
+                            physics: AppTheme.platformScrollPhysics,
+                            children: [
+                              const SizedBox(height: 80),
+                              const Icon(
+                                LucideIcons.wifiOff,
+                                size: 44,
+                                color: AppColors.violation,
+                              ),
+                              const SizedBox(height: 12),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 24),
+                                child: Text(
+                                  detection.errorMessage!,
+                                  textAlign: TextAlign.center,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              Center(
+                                child: OutlinedButton.icon(
+                                  onPressed: () => _reload(),
+                                  icon: const Icon(LucideIcons.refreshCw, size: 16),
+                                  label: const Text('Coba lagi'),
+                                ),
+                              ),
+                            ],
+                          )
+                        : detection.history.isEmpty
                         ? ListView(
                             physics: AppTheme.platformScrollPhysics,
                             children: [

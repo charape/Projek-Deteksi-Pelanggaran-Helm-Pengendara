@@ -60,7 +60,7 @@ class DetectionService {
         ),
       );
 
-      final streamed = await request.send().timeout(ApiConfig.requestTimeout);
+      final streamed = await _client.send(request).timeout(ApiConfig.requestTimeout);
       final resp = await http.Response.fromStream(streamed);
 
       if (resp.statusCode != 200) {
@@ -74,6 +74,8 @@ class DetectionService {
         jsonDecode(resp.body) as Map<String, dynamic>,
       );
     } on SocketException {
+      throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
+    } on http.ClientException {
       throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
     } on TimeoutException {
       throw const ApiException('Pemeriksaan terlalu lama. Pastikan server aktif dan coba lagi.');
@@ -100,6 +102,8 @@ class DetectionService {
       );
     } on SocketException {
       throw const ApiException('Tidak dapat terhubung ke server.');
+    } on http.ClientException {
+      throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
     } on TimeoutException {
       throw const ApiException('Waktu koneksi habis.');
     }
@@ -141,6 +145,8 @@ class DetectionService {
           .toList();
     } on SocketException {
       throw const ApiException('Tidak dapat terhubung ke server.');
+    } on http.ClientException {
+      throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
     } on TimeoutException {
       throw const ApiException('Waktu koneksi habis.');
     }
@@ -181,6 +187,8 @@ class DetectionService {
       );
     } on SocketException {
       throw const ApiException('Tidak dapat terhubung ke server.');
+    } on http.ClientException {
+      throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
     } on TimeoutException {
       throw const ApiException('Waktu koneksi habis.');
     }
@@ -203,6 +211,8 @@ class DetectionService {
       }
     } on SocketException {
       throw const ApiException('Tidak dapat terhubung ke server.');
+    } on http.ClientException {
+      throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
     } on TimeoutException {
       throw const ApiException('Waktu koneksi habis.');
     }

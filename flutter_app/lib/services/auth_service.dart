@@ -104,6 +104,8 @@ class AuthService {
       );
     } on SocketException {
       throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
+    } on http.ClientException {
+      throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
     } on TimeoutException {
       throw const ApiException('Waktu koneksi habis. Pastikan server sedang aktif.');
     }
@@ -144,29 +146,39 @@ class AuthService {
       );
     } on SocketException {
       throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
+    } on http.ClientException {
+      throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
     } on TimeoutException {
       throw const ApiException('Waktu koneksi habis. Pastikan server sedang aktif.');
     }
   }
 
   Future<AuthSessionResult> refreshToken(String refreshToken) async {
-    final resp = await _client
-        .post(
-          Uri.parse('${ApiConfig.baseUrl}/api/v1/auth/refresh'),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({'refresh_token': refreshToken}),
-        )
-        .timeout(ApiConfig.requestTimeout);
+    try {
+      final resp = await _client
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/api/v1/auth/refresh'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'refresh_token': refreshToken}),
+          )
+          .timeout(ApiConfig.requestTimeout);
 
-    if (resp.statusCode != 200) {
-      throw ApiException(
-        _extractError(resp, 'Sesi berakhir. Silakan masuk kembali.'),
-        statusCode: resp.statusCode,
+      if (resp.statusCode != 200) {
+        throw ApiException(
+          _extractError(resp, 'Sesi berakhir. Silakan masuk kembali.'),
+          statusCode: resp.statusCode,
+        );
+      }
+      return AuthSessionResult.fromJson(
+        jsonDecode(resp.body) as Map<String, dynamic>,
       );
+    } on SocketException {
+      throw const ApiException('Tidak dapat terhubung ke server.');
+    } on http.ClientException {
+      throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
+    } on TimeoutException {
+      throw const ApiException('Waktu koneksi habis.');
     }
-    return AuthSessionResult.fromJson(
-      jsonDecode(resp.body) as Map<String, dynamic>,
-    );
   }
 
   Future<AuthSessionResult> signInWithGoogle() async {
@@ -209,6 +221,8 @@ class AuthService {
     } on ApiException {
       rethrow;
     } on SocketException {
+      throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
+    } on http.ClientException {
       throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
     } on TimeoutException {
       throw const ApiException('Waktu koneksi habis. Coba lagi beberapa saat.');
@@ -284,6 +298,8 @@ class AuthService {
       return (body['message'] ?? 'Permintaan reset kata sandi telah diproses.').toString();
     } on SocketException {
       throw const ApiException('Tidak dapat terhubung ke server.');
+    } on http.ClientException {
+      throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
     } on TimeoutException {
       throw const ApiException('Waktu koneksi habis.');
     }
@@ -317,6 +333,8 @@ class AuthService {
       return (body['message'] ?? 'Kata sandi berhasil diperbarui.').toString();
     } on SocketException {
       throw const ApiException('Tidak dapat terhubung ke server.');
+    } on http.ClientException {
+      throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
     } on TimeoutException {
       throw const ApiException('Waktu koneksi habis.');
     }

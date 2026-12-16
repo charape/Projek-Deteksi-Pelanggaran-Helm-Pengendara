@@ -6,10 +6,10 @@ Dokumen ini mencatat keputusan arsitektur, keterbatasan platform, hasil pengujia
 
 ## 1. Keputusan Teknis
 
-### A. Paket Ikon (`lucide-react` vs Flutter/Dart)
-- Permintaan menyebut `npm install lucide-react` untuk diimpor ke file `.dart` di `flutter_app/`.
-- **`lucide-react` adalah paket npm khusus React (JavaScript/TypeScript)** sehingga tidak dapat diimpor atau dikompilasi di proyek Dart/Flutter.
-- Untuk menjaga kompatibilitas penuh dengan Flutter (`flutter_app/pubspec.yaml`), ikon bawaan Material (`Icons.*`) dipertahankan pada seluruh komponen agar tidak menimbulkan konflik dependensi. Jika ingin beralih ke ikon Lucide di Flutter di masa depan, paket Dart yang sesuai adalah `lucide_icons_flutter` (melalui `pubspec.yaml`), bukan `lucide-react`.
+### A. Paket Ikon (`lucide-react` vs `lucide_icons_flutter` + `HelmetIcon`)
+- Permintaan awal sempat menyebut `npm install lucide-react` untuk file `.dart` di `flutter_app/`.
+- **`lucide-react` adalah paket npm khusus React (JavaScript/TypeScript)** sehingga tidak dapat diimpor di proyek Dart/Flutter.
+- Sebagai solusi native Flutter, `flutter_app/pubspec.yaml` kini menggunakan paket **`lucide_icons_flutter`** untuk ikon UI umum dan widget kustom **`HelmetIcon`** (`flutter_app/lib/widgets/helmet_icon.dart`) berbasis SVG (`assets/icons/helmet.svg`), serta **`flutter_launcher_icons`** untuk menghasilkan ikon peluncur Android dari aset yang sama.
 
 ### B. Perbaikan Fitur Kamera (`flutter_app/`)
 1. **Android & iOS**:

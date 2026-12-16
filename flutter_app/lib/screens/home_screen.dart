@@ -235,6 +235,44 @@ class HomeScreen extends StatelessWidget {
                   padding: EdgeInsets.symmetric(vertical: 28),
                   child: Center(child: CircularProgressIndicator(strokeWidth: 2.5)),
                 )
+              else if (detection.errorMessage != null &&
+                  summary.recentItems.isEmpty)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 24,
+                    ),
+                    child: Column(
+                      children: [
+                        const Icon(
+                          LucideIcons.wifiOff,
+                          size: 36,
+                          color: AppColors.violation,
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          detection.errorMessage!,
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          onPressed: () {
+                            final token = auth.accessToken;
+                            if (token != null) {
+                              detection.loadSummary(token);
+                            }
+                          },
+                          icon: const Icon(LucideIcons.refreshCw, size: 16),
+                          label: const Text('Coba lagi'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
               else if (summary.recentItems.isEmpty)
                 Card(
                   child: Padding(

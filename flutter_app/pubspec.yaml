@@ -46,7 +46,7 @@ dependencies:
   path_provider: ^2.1.5
   intl: ^0.20.2
   lucide_icons_flutter: ^4.0.5
-  flutter_svg: ^2.6.0
+  flutter_svg: ^2.5.1
 
 dev_dependencies:
   flutter_test:
@@ -58,6 +58,14 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.4
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/icons/app_icon.png"
+  adaptive_icon_background: "#1E3A8A"
+  adaptive_icon_foreground: "assets/icons/app_icon.png"
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
