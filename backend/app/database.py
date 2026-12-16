@@ -210,6 +210,32 @@ def init_db() -> None:
             """
         )
         _apply_migrations(conn)
+    ensure_default_admin()
+
+
+def ensure_default_admin() -> Optional[Dict[str, Any]]:
+    """Pastikan akun Administrator bawaan tersedia (idempoten)."""
+    admin_email = (settings.admin_email or "").strip().lower()
+    admin_password = (settings.admin_password or "").strip()
+    if not admin_email or not admin_password:
+        return None
+    existing = get_user_by_email(admin_email)
+    if existing is not None:
+        return existing
+    from .auth_utils import hash_password
+
+    logger.info("Membuat akun Administrator bawaan (%s).", admin_email)
+    return create_user(
+        name="Administrator",
+        email=admin_email,
+        password_hash=hash_password(admin_password),
+        nip="ADMIN-001",
+        phone="-",
+        role="Administrator",
+        location="Pusat Kontrol CekHelm",
+        auth_provider="email",
+        is_verified=1,
+    )
 
 
 def cleanup_expired_detections(retention_days: int) -> int:

@@ -20,9 +20,11 @@ from ..auth_utils import (
     verify_google_id_token,
     verify_password,
 )
+from ..config import settings
 from ..database import (
     create_password_reset,
     create_user,
+    ensure_default_admin,
     get_latest_active_password_reset,
     get_refresh_token_record,
     get_telegram_link_by_user_id,
@@ -139,12 +141,23 @@ def login(payload: LoginRequest, request: Request) -> TokenResponse:
         window_seconds=60,
     )
 
-    email = payload.email.strip().lower()
+    raw_identifier = payload.email.strip().lower()
+    admin_username = (settings.admin_username or "admin").strip().lower()
+    admin_email = (settings.admin_email or "admin@cekhelm.id").strip().lower()
+
+    if raw_identifier == admin_username:
+        email = admin_email
+    else:
+        email = raw_identifier
+
+    if email == admin_email:
+        ensure_default_admin()
+
     user = get_user_by_email(email)
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Email atau kata sandi salah.",
+            detail="Email/username atau kata sandi salah.",
         )
 
     if not user.get("password_hash"):
@@ -156,7 +169,7 @@ def login(payload: LoginRequest, request: Request) -> TokenResponse:
     if not verify_password(payload.password, user.get("password_hash")):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Email atau kata sandi salah.",
+            detail="Email/username atau kata sandi salah.",
         )
 
     return _issue_tokens(user)

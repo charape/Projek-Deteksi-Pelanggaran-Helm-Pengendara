@@ -133,3 +133,26 @@ def test_telegram_link_sets_profile_verified_fields_and_unlink(tmp_path, monkeyp
 
     prof2 = client.get("/api/v1/profile", headers={"Authorization": f"Bearer {token}"})
     assert prof2.json()["telegram_linked"] is False
+
+
+def test_default_administrator_login_with_username_admin(tmp_path, monkeypatch):
+    """Akun Administrator bawaan dapat masuk menggunakan username 'admin' & sandi 'admin123'."""
+    from fastapi.testclient import TestClient
+
+    from app.config import settings
+    from app.database import init_db
+    from app.main import app
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "admin_test.db"))
+    init_db()
+
+    client = TestClient(app)
+    resp = client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin", "password": "admin123"},
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["user"]["role"] == "Administrator"
+    assert data["user"]["email"] == "admin@cekhelm.id"
+    assert data["access_token"]

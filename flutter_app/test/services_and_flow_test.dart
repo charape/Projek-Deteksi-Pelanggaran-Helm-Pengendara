@@ -589,5 +589,71 @@ void main() {
       expect(find.text('Petugas Uji'), findsOneWidget);
       expect(find.textContaining('Telegram Terverifikasi ✅'), findsWidgets);
     });
+
+    testWidgets('LoginScreen menerima username admin tanpa error validasi email',
+        (WidgetTester tester) async {
+      String? capturedEmail;
+      String? capturedPassword;
+      final client = MockClient((req) async {
+        if (req.url.path == '/api/v1/auth/login') {
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          capturedEmail = body['email'] as String?;
+          capturedPassword = body['password'] as String?;
+          return http.Response(
+            jsonEncode({
+              'access_token': 'acc-admin',
+              'refresh_token': 'ref-admin',
+              'user': {
+                ..._sampleUserJson(),
+                'name': 'Administrator',
+                'email': 'admin@cekhelm.id',
+                'role': 'Administrator',
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response('Not found', 404);
+      });
+
+      final auth = AuthProvider(
+        storageService: _InMemoryStorageService(),
+        authService: AuthService(client: client),
+        profileService: ProfileService(client: client),
+      );
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AuthProvider>.value(value: auth),
+            ChangeNotifierProvider<DetectionProvider>(
+              create: (_) => _SpyDetectionProvider(const []),
+            ),
+            ChangeNotifierProvider<ThemeProvider>(
+              create: (_) => ThemeProvider(),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: const LoginScreen(),
+          ),
+        ),
+      );
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Email atau Username'),
+        'admin',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Kata Sandi'),
+        'admin123',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Masuk'));
+      await tester.pumpAndSettle();
+
+      expect(capturedEmail, 'admin');
+      expect(capturedPassword, 'admin123');
+      expect(auth.user?.role, 'Administrator');
+    });
   });
 }

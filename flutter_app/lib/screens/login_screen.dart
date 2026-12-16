@@ -366,18 +366,28 @@ class _LoginScreenState extends State<LoginScreen> {
                               controller: _emailController,
                               keyboardType: TextInputType.emailAddress,
                               textInputAction: TextInputAction.next,
-                              autofillHints: const [AutofillHints.email],
+                              autofillHints: const [
+                                AutofillHints.username,
+                                AutofillHints.email,
+                              ],
                               decoration: const InputDecoration(
-                                labelText: 'Email',
-                                hintText: 'nama@instansi.id',
-                                prefixIcon: Icon(LucideIcons.mail),
+                                labelText: 'Email atau Username',
+                                hintText: 'admin atau nama@instansi.id',
+                                prefixIcon: Icon(LucideIcons.user),
                               ),
                               validator: (v) {
                                 final value = (v ?? '').trim();
-                                if (value.isEmpty) return 'Email wajib diisi';
-                                final valid = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
-                                    .hasMatch(value);
-                                if (!valid) return 'Format email tidak valid';
+                                if (value.isEmpty) {
+                                  return 'Email atau username wajib diisi';
+                                }
+                                final isAdminUsername =
+                                    value.toLowerCase() == 'admin';
+                                final validEmail = RegExp(
+                                  r'^[^@\s]+@[^@\s]+\.[^@\s]+$',
+                                ).hasMatch(value);
+                                if (!isAdminUsername && !validEmail) {
+                                  return 'Masukkan email yang valid atau username admin';
+                                }
                                 return null;
                               },
                             ),

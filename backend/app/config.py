@@ -47,6 +47,11 @@ class Settings(BaseSettings):
     google_web_client_id: str = ""
     apple_client_id: str = ""
 
+    # Akun Administrator bawaan (dapat diubah via .env)
+    admin_username: str = "admin"
+    admin_email: str = "admin@cekhelm.id"
+    admin_password: str = "admin123"
+
     # Keamanan & Operasional
     cors_allow_origins: str = ""
     detection_retention_days: int = 0

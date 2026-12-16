@@ -343,6 +343,11 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
                       runSpacing: 6,
                       alignment: WrapAlignment.center,
                       children: [
+                        if ((user?.role ?? '').toLowerCase() == 'administrator')
+                          _HeroBadgeChip(
+                            label: 'Administrator ✅',
+                            bgColor: AppColors.primaryBlue.withValues(alpha: 0.35),
+                          ),
                         if (user?.isGoogleLinked == true)
                           _HeroBadgeChip(
                             label: 'Google Terhubung ✅',
