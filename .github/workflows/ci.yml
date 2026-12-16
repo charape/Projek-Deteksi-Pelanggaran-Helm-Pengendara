@@ -1,0 +1,72 @@
+name: CekHelm CI
+
+on:
+  push:
+    branches: [main, "chore/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend:
+    name: Backend FastAPI & Bot Telegram (pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install ringan dependensi tes backend & bot
+        run: |
+          python -m pip install --upgrade pip
+          pip install \
+            "fastapi~=0.168.0" \
+            "uvicorn[standard]~=0.57.0" \
+            "python-multipart~=0.0.34" \
+            "pydantic-settings~=2.16.4" \
+            "PyJWT[crypto]~=2.15.1" \
+            "passlib[bcrypt]~=1.9.6" \
+            "bcrypt>=4.0.1,<5.0.0" \
+            "google-auth~=2.58.0" \
+            "opencv-python-headless~=5.1.0.95" \
+            "pillow~=12.3.0" \
+            "numpy~=2.4.6" \
+            "PyYAML~=6.0.4" \
+            "httpx~=0.28.1" \
+            "pytest~=9.2.0" \
+            "python-telegram-bot~=22.8" \
+            "python-dotenv~=1.2.4"
+
+      - name: Jalankan pytest backend
+        working-directory: backend
+        env:
+          API_KEY: ci-test-api-key-123456
+          JWT_SECRET_KEY: ci-test-jwt-secret-key-minimum-32-chars
+        run: pytest tests -v
+
+      - name: Jalankan pytest bot Telegram
+        working-directory: telegram_bot
+        env:
+          TELEGRAM_BOT_TOKEN: "dummy-ci-telegram-bot-token-not-real"
+          BACKEND_API_KEY: ci-test-api-key-123456
+        run: pytest tests -v
+
+  flutter:
+    name: Flutter Analyze & Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Pub get, analyze, dan test Flutter
+        working-directory: flutter_app
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test

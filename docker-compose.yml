@@ -1,0 +1,40 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: cekhelm-backend
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      - MODEL_WEIGHTS_PATH=/app/training/weights/best.pt
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend/data:/app/backend/data
+      - ./backend/uploads:/app/backend/uploads
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  telegram_bot:
+    image: python:3.11-slim
+    container_name: cekhelm-telegram-bot
+    restart: unless-stopped
+    working_dir: /app
+    env_file:
+      - ./telegram_bot/.env
+    environment:
+      - BACKEND_BASE_URL=http://backend:8000
+    volumes:
+      - ./telegram_bot:/app/telegram_bot
+    command: >
+      sh -c "pip install --no-cache-dir -r telegram_bot/requirements.txt &&
+             python telegram_bot/bot.py"
+    depends_on:
+      backend:
+        condition: service_healthy
