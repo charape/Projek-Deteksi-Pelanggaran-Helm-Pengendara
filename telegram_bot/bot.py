@@ -19,7 +19,11 @@ from telegram.ext import (
     filters,
 )
 
-from annotator import draw_detections_on_image, format_detection_summary
+from annotator import (
+    draw_detections_on_image,
+    format_detection_rich_html,
+    format_detection_summary,
+)
 from keyboards import (
     build_back_to_menu_keyboard,
     build_bot_commands,
@@ -113,6 +117,88 @@ def _link_instruction_text() -> str:
     )
 
 
+def _main_menu_rich_html(is_linked: bool = False, user_name: str = "") -> str:
+    status_cell = (
+        f"<b>✅ Terverifikasi</b> ({html.escape(user_name)})"
+        if is_linked and user_name
+        else ("<b>✅ Terverifikasi</b>" if is_linked else "<i>Belum ditautkan</i>")
+    )
+    return (
+        "<p><b>🛡️ CEKHELM BOT — ANALISIS PELANGGARAN LALU LINTAS</b></p>"
+        "<table bordered>"
+        "<tr><th>LAYANAN</th><th>FUNGSI &amp; AKSES</th></tr>"
+        f"<tr><td><b>Status Akun</b></td><td>{status_cell}</td></tr>"
+        "<tr><td><b>📷 Deteksi Foto</b></td><td>Analisis helm, jumlah pengendara, boncengan, plat nomor &amp; spion</td></tr>"
+        "<tr><td><b>🕘 Riwayat &amp; Stats</b></td><td>Lihat 5 pemeriksaan terakhir &amp; ringkasan kepatuhan harian</td></tr>"
+        "<tr><td><b>📱 Aplikasi &amp; Tautan</b></td><td>Sinkron otomatis dengan aplikasi CekHelm Android/Web</td></tr>"
+        "</table>"
+        "<p>Pilih layanan melalui tombol berwarna di bawah, atau kirim langsung <b>foto pengendara sepeda motor</b> untuk diperiksa.</p>"
+    )
+
+
+def _help_rich_html() -> str:
+    return (
+        "<p><b>ℹ️ PANDUAN &amp; PERINTAH CEKHELM BOT</b></p>"
+        "<table bordered>"
+        "<tr><th>PERINTAH</th><th>KEGUNAAN</th></tr>"
+        "<tr><td><b>/start</b> / <b>/menu</b></td><td>Tampilkan menu utama tombol berwarna</td></tr>"
+        "<tr><td><b>/deteksi</b></td><td>Kirim foto motor untuk cek helm, plat, boncengan &amp; spion</td></tr>"
+        "<tr><td><b>/riwayat</b></td><td>Tampilkan 5 riwayat pemeriksaan terakhir akun Anda</td></tr>"
+        "<tr><td><b>/profil</b></td><td>Lihat identitas petugas &amp; status verifikasi Telegram</td></tr>"
+        "<tr><td><b>/hubungkan KODE</b></td><td>Tautkan akun via kode OTP 6 digit dari aplikasi</td></tr>"
+        "<tr><td><b>/bantuan</b></td><td>Tampilkan tabel panduan penggunaan bot ini</td></tr>"
+        "</table>"
+        "<p>Atau kirimkan foto langsung ke chat tanpa perintah untuk memulai pemeriksaan cepat.</p>"
+    )
+
+
+def _link_instruction_rich_html() -> str:
+    return (
+        "<p><b>🔗 HUBUNGKAN &amp; VERIFIKASI AKUN CEKHELM</b></p>"
+        "<table bordered>"
+        "<tr><th>LANGKAH</th><th>PANDUAN</th></tr>"
+        "<tr><td><b>1. Buka Aplikasi</b></td><td>Masuk ke aplikasi <b>CekHelm</b> di HP atau Web</td></tr>"
+        "<tr><td><b>2. Menu Profil</b></td><td>Buka tab <b>Profil</b> lalu ketuk <b>Hubungkan Telegram</b></td></tr>"
+        "<tr><td><b>3. Verifikasi Cepat</b></td><td>Ketuk <b>Buka Bot Telegram</b> untuk tautan 1-klik, atau kirim <code>/hubungkan KODE</code> (contoh: <code>/hubungkan 482910</code>)</td></tr>"
+        "</table>"
+        "<p>Setelah berhasil, lencana <b>✅ Terverifikasi</b> otomatis aktif di profil aplikasi Anda.</p>"
+    )
+
+
+async def _send_rich_api(
+    chat_id: int,
+    rich_html: str,
+    reply_markup: Any = None,
+    *,
+    message_id: Optional[int] = None,
+) -> tuple[bool, str]:
+    """Kirim atau perbarui Rich Message Bot API (<table bordered>) via httpx keep-alive."""
+    if not TELEGRAM_BOT_TOKEN:
+        return False, "missing token"
+    payload: Dict[str, Any] = {
+        "chat_id": chat_id,
+        "rich_message": {"html": rich_html},
+    }
+    if message_id is not None:
+        payload["message_id"] = message_id
+    if reply_markup is not None:
+        payload["reply_markup"] = reply_markup.to_dict() if hasattr(reply_markup, "to_dict") else reply_markup
+
+    method = "editMessageText" if message_id is not None else "sendRichMessage"
+    try:
+        client = _get_http_client()
+        resp = await client.post(
+            f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/{method}",
+            json=payload,
+        )
+        data = resp.json()
+        if resp.status_code == 200 and data.get("ok"):
+            return True, ""
+        return False, str(data.get("description") or f"HTTP {resp.status_code}")
+    except Exception as exc:
+        return False, str(exc)
+
+
 async def _fetch_linked_session(chat_id: int) -> Optional[Dict[str, Any]]:
     """Ambil sesi & token akun tertaut dari backend via GET /api/v1/telegram/me/{chat_id}."""
     client = _get_http_client()
@@ -131,7 +217,29 @@ async def _send_or_edit(
     text: str,
     reply_markup: Any = None,
     parse_mode: str = "HTML",
+    rich_html: Optional[str] = None,
 ) -> None:
+    chat = update.effective_chat
+    if rich_html and chat:
+        if update.callback_query and update.callback_query.message:
+            ok, err = await _send_rich_api(
+                chat.id,
+                rich_html,
+                reply_markup=reply_markup,
+                message_id=update.callback_query.message.message_id,
+            )
+            if ok or "message is not modified" in err.lower():
+                return
+            ok_new, err_new = await _send_rich_api(chat.id, rich_html, reply_markup=reply_markup)
+            if ok_new:
+                return
+            logger.warning("Fallback dari Rich API (callback): %s / %s", err, err_new)
+        else:
+            ok_new, err_new = await _send_rich_api(chat.id, rich_html, reply_markup=reply_markup)
+            if ok_new:
+                return
+            logger.warning("Fallback dari Rich API (send): %s", err_new)
+
     if update.callback_query and update.callback_query.message:
         try:
             await update.callback_query.edit_message_text(
@@ -142,7 +250,6 @@ async def _send_or_edit(
         except BadRequest as exc:
             if "message is not modified" in str(exc).lower():
                 return
-            # Jika pesan sebelumnya adalah foto (caption), kirim pesan baru agar tidak error
             await update.callback_query.message.reply_text(
                 text=text,
                 reply_markup=reply_markup,
@@ -209,6 +316,16 @@ async def _perform_account_link(update: Update, code: str) -> None:
             f"Email: <code>{user_email}</code></blockquote>\n\n"
             "Riwayat deteksi foto, statistik, dan profil Anda kini tersinkronisasi penuh dengan aplikasi CekHelm.",
             reply_markup=build_main_menu_keyboard(APP_DOWNLOAD_URL, is_linked=True),
+            rich_html=(
+                "<p><b>✅ AKUN TELEGRAM TERVERIFIKASI</b></p>"
+                "<table bordered>"
+                "<tr><th>DATA AKUN</th><th>STATUS TAUTAN</th></tr>"
+                f"<tr><td><b>Nama Petugas</b></td><td>{user_name}</td></tr>"
+                f"<tr><td><b>Email</b></td><td><code>{user_email}</code></td></tr>"
+                "<tr><td><b>Sinkronisasi</b></td><td>Aktif penuh dengan aplikasi CekHelm</td></tr>"
+                "</table>"
+                "<p>Silakan gunakan tombol berwarna di bawah atau kirim langsung foto untuk pemeriksaan.</p>"
+            ),
         )
     except (httpx.RequestError, httpx.HTTPStatusError) as exc:
         logger.error("Gagal menghubungi backend saat penautan akun: %s", exc)
@@ -262,6 +379,7 @@ async def start_or_menu_command(update: Update, context: ContextTypes.DEFAULT_TY
         update,
         _main_menu_text(is_linked=is_linked, user_name=user_name),
         reply_markup=build_main_menu_keyboard(APP_DOWNLOAD_URL, is_linked=is_linked),
+        rich_html=_main_menu_rich_html(is_linked=is_linked, user_name=user_name),
     )
 
 
@@ -273,6 +391,16 @@ async def detect_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         "Kirimkan foto pengendara sepeda motor (JPG/PNG) langsung ke chat ini untuk analisis rinci "
         "helm, jumlah pengendara, boncengan, plat nomor, dan spion.</blockquote>",
         reply_markup=build_back_to_menu_keyboard(),
+        rich_html=(
+            "<p><b>📷 DETEKSI FOTO CEKHELM</b></p>"
+            "<table bordered>"
+            "<tr><th>OBJEK DETEKSI</th><th>YANG DIPERIKSA AI</th></tr>"
+            "<tr><td><b>Helm</b></td><td>Pakai helm vs tanpa helm (termasuk open-face)</td></tr>"
+            "<tr><td><b>Pengendara</b></td><td>Jumlah orang &amp; deteksi boncengan</td></tr>"
+            "<tr><td><b>Plat &amp; Spion</b></td><td>Pembacaan plat TNKB + kelengkapan spion</td></tr>"
+            "</table>"
+            "<p>Kirimkan foto pengendara sepeda motor (JPG/PNG) langsung ke chat ini sekarang.</p>"
+        ),
     )
 
 
@@ -282,6 +410,7 @@ async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         update,
         _help_text(),
         reply_markup=build_back_to_menu_keyboard(),
+        rich_html=_help_rich_html(),
     )
 
 
@@ -322,6 +451,7 @@ async def history_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             return
 
         rows = []
+        table_rows = []
         for idx, item in enumerate(items[:5], 1):
             st = item.get("helmet_status", "unknown")
             icon = "🚨 Pelanggaran" if st == "without_helmet" else ("✅ Patuh" if st == "with_helmet" else "⚠️ Tidak Terdeteksi")
@@ -334,12 +464,27 @@ async def history_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                 f"{idx}. <b>{icon}</b> • <code>{plate}</code>\n"
                 f"   Pengendara: {riders} (Helm: {helm} | Tanpa: {no_helm}) • <i>{created}</i>"
             )
+            table_rows.append(
+                f"<tr><td><b>#{idx} {icon}</b></td><td>Plat: <code>{plate}</code><br/>Pengendara: {riders} (Helm: {helm} | Tanpa: {no_helm})<br/><i>{created}</i></td></tr>"
+            )
 
         text = (
             "<blockquote><b>🕘 5 RIWAYAT PEMERIKSAAN TERAKHIR</b></blockquote>\n\n"
             "<blockquote expandable>" + "\n\n".join(rows) + "</blockquote>"
         )
-        await _send_or_edit(update, text, reply_markup=build_back_to_menu_keyboard())
+        rich_table = (
+            "<p><b>🕘 5 RIWAYAT PEMERIKSAAN TERAKHIR</b></p>"
+            "<table bordered>"
+            "<tr><th>NO &amp; STATUS</th><th>DETAIL PEMERIKSAAN</th></tr>"
+            + "".join(table_rows)
+            + "</table>"
+        )
+        await _send_or_edit(
+            update,
+            text,
+            reply_markup=build_back_to_menu_keyboard(),
+            rich_html=rich_table,
+        )
     except (httpx.RequestError, httpx.HTTPStatusError) as exc:
         logger.error("Gagal mengambil riwayat dari backend: %s", exc)
         await _send_or_edit(
@@ -385,7 +530,22 @@ async def stats_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
             f"• Total Hari Ini: <b>{stats.get('today_total', 0)}</b>\n"
             f"• Patuh: <b>{stats.get('today_compliant', 0)}</b> | Pelanggaran: <b>{stats.get('today_violation', 0)}</b></blockquote>"
         )
-        await _send_or_edit(update, text, reply_markup=build_back_to_menu_keyboard())
+        rich_stats = (
+            "<p><b>📊 STATISTIK PEMERIKSAAN ANDA</b></p>"
+            "<table bordered>"
+            "<tr><th>METRIK</th><th>JUMLAH</th></tr>"
+            f"<tr><td><b>Total Pemeriksaan</b></td><td>{stats.get('total_inspections', 0)}</td></tr>"
+            f"<tr><td><b>✅ Patuh Helm</b></td><td>{stats.get('compliant_count', 0)}</td></tr>"
+            f"<tr><td><b>🚨 Pelanggaran</b></td><td>{stats.get('violation_count', 0)}</td></tr>"
+            f"<tr><td><b>📅 Hari Ini (Total)</b></td><td>{stats.get('today_total', 0)} (Patuh: {stats.get('today_compliant', 0)} | Langgar: {stats.get('today_violation', 0)})</td></tr>"
+            "</table>"
+        )
+        await _send_or_edit(
+            update,
+            text,
+            reply_markup=build_back_to_menu_keyboard(),
+            rich_html=rich_stats,
+        )
     except (httpx.RequestError, httpx.HTTPStatusError) as exc:
         logger.error("Gagal mengambil statistik dari backend: %s", exc)
         await _send_or_edit(
@@ -434,7 +594,24 @@ async def profile_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             f"• Lokasi Tugas: {html.escape(str(user.get('location') or '-'))}\n"
             f"• Total Pemeriksaan: <b>{user.get('total_inspections', 0)}</b></blockquote>"
         )
-        await _send_or_edit(update, text, reply_markup=build_profile_keyboard(is_linked=True))
+        rich_prof = (
+            "<p><b>👤 PROFIL AKUN CEKHELM</b></p>"
+            "<table bordered>"
+            "<tr><th>DATA PROFIL</th><th>KETERANGAN</th></tr>"
+            f"<tr><td><b>Status Telegram</b></td><td><b>{tg_badge}</b></td></tr>"
+            f"<tr><td><b>Nama</b></td><td>{html.escape(str(user.get('name') or '-'))}</td></tr>"
+            f"<tr><td><b>Email</b></td><td><code>{html.escape(str(user.get('email') or '-'))}</code></td></tr>"
+            f"<tr><td><b>Jabatan</b></td><td>{html.escape(str(user.get('role') or 'Petugas Lapangan'))}</td></tr>"
+            f"<tr><td><b>Lokasi Tugas</b></td><td>{html.escape(str(user.get('location') or '-'))}</td></tr>"
+            f"<tr><td><b>Total Pemeriksaan</b></td><td>{user.get('total_inspections', 0)}</td></tr>"
+            "</table>"
+        )
+        await _send_or_edit(
+            update,
+            text,
+            reply_markup=build_profile_keyboard(is_linked=True),
+            rich_html=rich_prof,
+        )
     except (httpx.RequestError, httpx.HTTPStatusError) as exc:
         logger.error("Gagal mengambil profil dari backend: %s", exc)
         await _send_or_edit(
@@ -456,6 +633,7 @@ async def link_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
             update,
             _link_instruction_text(),
             reply_markup=build_back_to_menu_keyboard(),
+            rich_html=_link_instruction_rich_html(),
         )
         return
 
@@ -485,6 +663,7 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
             update,
             _link_instruction_text(),
             reply_markup=build_back_to_menu_keyboard(),
+            rich_html=_link_instruction_rich_html(),
         )
     elif data == "menu:stats":
         await stats_handler(update, context)
@@ -505,6 +684,7 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
                 "<blockquote><b>🔌 Tautan Akun Diputuskan</b>\n"
                 "Akun Telegram Anda telah diputus dari CekHelm. Anda dapat menautkan ulang kapan saja.</blockquote>",
                 reply_markup=build_main_menu_keyboard(APP_DOWNLOAD_URL, is_linked=False),
+                rich_html=_main_menu_rich_html(is_linked=False),
             )
         except Exception as exc:
             logger.error("Gagal memutuskan tautan akun: %s", exc)
@@ -522,6 +702,15 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
                 notifications_enabled=st["notifications"],
                 language=st["language"],
             ),
+            rich_html=(
+                "<p><b>⚙️ PENGATURAN BOT CEKHELM</b></p>"
+                "<table bordered>"
+                "<tr><th>OPSI</th><th>STATUS SAAT INI</th></tr>"
+                f"<tr><td><b>Notifikasi</b></td><td>{'Aktif 🔔' if st['notifications'] else 'Mati 🔕'}</td></tr>"
+                f"<tr><td><b>Bahasa</b></td><td>{'Indonesia 🇮🇩' if st['language'] == 'id' else 'English 🇬🇧'}</td></tr>"
+                "</table>"
+                "<p>Ketuk tombol di bawah untuk mengubah pengaturan.</p>"
+            ),
         )
     elif data == "settings:toggle_notif":
         st = _get_chat_settings(chat.id)
@@ -533,6 +722,15 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
                 notifications_enabled=st["notifications"],
                 language=st["language"],
             ),
+            rich_html=(
+                "<p><b>⚙️ PENGATURAN BOT CEKHELM</b></p>"
+                "<table bordered>"
+                "<tr><th>OPSI</th><th>STATUS TERBARU</th></tr>"
+                f"<tr><td><b>Notifikasi</b></td><td>{'Aktif 🔔' if st['notifications'] else 'Mati 🔕'}</td></tr>"
+                f"<tr><td><b>Bahasa</b></td><td>{'Indonesia 🇮🇩' if st['language'] == 'id' else 'English 🇬🇧'}</td></tr>"
+                "</table>"
+                "<p>Preferensi notifikasi berhasil diperbarui.</p>"
+            ),
         )
     elif data == "settings:toggle_lang":
         st = _get_chat_settings(chat.id)
@@ -543,6 +741,15 @@ async def handle_callback_query(update: Update, context: ContextTypes.DEFAULT_TY
             reply_markup=build_settings_keyboard(
                 notifications_enabled=st["notifications"],
                 language=st["language"],
+            ),
+            rich_html=(
+                "<p><b>⚙️ PENGATURAN BOT CEKHELM</b></p>"
+                "<table bordered>"
+                "<tr><th>OPSI</th><th>STATUS TERBARU</th></tr>"
+                f"<tr><td><b>Notifikasi</b></td><td>{'Aktif 🔔' if st['notifications'] else 'Mati 🔕'}</td></tr>"
+                f"<tr><td><b>Bahasa</b></td><td>{'Indonesia 🇮🇩' if st['language'] == 'id' else 'English 🇬🇧'}</td></tr>"
+                "</table>"
+                "<p>Preferensi bahasa berhasil diperbarui.</p>"
             ),
         )
 
@@ -609,15 +816,35 @@ async def handle_photo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
         result = resp.json()
         summary_html = format_detection_summary(result)
+        rich_summary_html = format_detection_rich_html(result)
         annotated_bytes = draw_detections_on_image(image_bytes, result.get("detections", []))
+        menu_kb = build_back_to_menu_keyboard()
 
         await status_msg.delete()
-        await update.message.reply_photo(
-            photo=annotated_bytes,
-            caption=summary_html[:1024],
-            parse_mode="HTML",
-            reply_markup=build_back_to_menu_keyboard(),
-        )
+        if TELEGRAM_BOT_TOKEN:
+            await update.message.reply_photo(
+                photo=annotated_bytes,
+                caption="<b>🖼️ Visualisasi Deteksi CekHelm</b>",
+                parse_mode="HTML",
+            )
+            ok_rich, _ = await _send_rich_api(
+                update.effective_chat.id,
+                rich_summary_html,
+                reply_markup=menu_kb,
+            )
+            if not ok_rich:
+                await update.message.reply_text(
+                    summary_html,
+                    parse_mode="HTML",
+                    reply_markup=menu_kb,
+                )
+        else:
+            await update.message.reply_photo(
+                photo=annotated_bytes,
+                caption=summary_html[:1024],
+                parse_mode="HTML",
+                reply_markup=menu_kb,
+            )
 
     except httpx.TimeoutException:
         await status_msg.edit_text(

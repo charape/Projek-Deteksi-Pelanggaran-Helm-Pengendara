@@ -10,9 +10,14 @@ BOT_DIR = Path(__file__).resolve().parent.parent
 if str(BOT_DIR) not in sys.path:
     sys.path.insert(0, str(BOT_DIR))
 
-from annotator import draw_detections_on_image, format_detection_summary  # noqa: E402
+from annotator import (  # noqa: E402
+    draw_detections_on_image,
+    format_detection_rich_html,
+    format_detection_summary,
+)
 from keyboards import (  # noqa: E402
     build_back_to_menu_keyboard,
+    build_link_prompt_keyboard,
     build_main_menu_keyboard,
     build_profile_keyboard,
     build_settings_keyboard,
@@ -25,29 +30,35 @@ def test_keyboards_emit_bot_api_v95_colored_styles():
     styles = {b["text"]: b.get("style") for b in flat}
     assert all(b.get("style") in {"primary", "success", "danger"} for b in flat), styles
     assert styles["📷 Deteksi Foto"] == "primary"
-    assert styles["🔗 Hubungkan Akun"] == "success"
+    assert styles["📱 Buka Aplikasi CekHelm"] == "success"
+    assert styles["🔗 Hubungkan Akun"] == "primary"
     assert styles["📊 Statistik Saya"] == "primary"
-    assert styles["ℹ️ Bantuan"] == "primary"
-    assert styles["👤 Profil Saya"] == "primary"
+    assert styles["ℹ️ Bantuan"] == "success"
+    assert styles["👤 Profil Saya"] == "success"
     assert styles["⚙️ Pengaturan"] == "primary"
 
     kb_linked = build_main_menu_keyboard("https://example.com/releases", is_linked=True)
     flat_linked = [btn.to_dict() for row in kb_linked.inline_keyboard for btn in row]
     assert all(b.get("style") in {"primary", "success", "danger"} for b in flat_linked)
     assert any(b["text"] == "✅ Akun Terverifikasi" and b.get("style") == "success" for b in flat_linked)
-    assert any(b["text"] == "👤 Profil Saya" and b.get("style") == "success" for b in flat_linked)
 
     prof_kb = build_profile_keyboard(is_linked=True)
     prof_flat = [btn.to_dict() for row in prof_kb.inline_keyboard for btn in row]
     assert any(b.get("style") == "danger" and "Putuskan" in b["text"] for b in prof_flat)
+    assert any(b.get("style") == "danger" and "Kembali" in b["text"] for b in prof_flat)
+
+    link_kb = build_link_prompt_keyboard()
+    link_flat = [btn.to_dict() for row in link_kb.inline_keyboard for btn in row]
+    assert link_flat[-1].get("style") == "danger"
 
     settings_off = build_settings_keyboard(notifications_enabled=False, language="en")
     set_flat = [btn.to_dict() for row in settings_off.inline_keyboard for btn in row]
-    assert any(b.get("style") == "danger" for b in set_flat)
+    assert set_flat[0].get("style") == "danger"
+    assert set_flat[-1].get("style") == "danger"
 
     back_kb = build_back_to_menu_keyboard()
     back_flat = [btn.to_dict() for row in back_kb.inline_keyboard for btn in row]
-    assert back_flat[0].get("style") == "primary"
+    assert back_flat[0].get("style") == "danger"
     assert back_flat[1].get("style") == "success"
 
 
@@ -78,6 +89,27 @@ def test_format_detection_summary_uses_html_blockquote_and_no_percent_signs():
     assert "Boncengan" in html_text
     assert "Lengkap (2 Spion)" in html_text
     assert "B 1234 XYZ" in html_text
+
+    rich_html = format_detection_rich_html(sample_result)
+    assert "<table bordered>" in rich_html
+    assert "<tr><th>PARAMETER</th><th>HASIL DETEKSI</th></tr>" in rich_html
+    assert "%" not in rich_html
+    assert "B 1234 XYZ" in rich_html
+
+
+def test_bot_rich_tables_and_escape():
+    import bot  # noqa: E402
+
+    menu_html = bot._main_menu_rich_html(is_linked=True, user_name="Ilham <Admin>")
+    assert "<table bordered>" in menu_html
+    assert "Ilham &lt;Admin&gt;" in menu_html
+    assert "%" not in menu_html
+
+    help_html = bot._help_rich_html()
+    assert "<table bordered>" in help_html
+
+    link_html = bot._link_instruction_rich_html()
+    assert "<table bordered>" in link_html
 
 
 def test_draw_detections_on_image_renders_valid_jpeg_with_spion():

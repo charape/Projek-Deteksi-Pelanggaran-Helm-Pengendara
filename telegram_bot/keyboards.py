@@ -49,11 +49,11 @@ def build_main_menu_keyboard(
     *,
     is_linked: bool = False,
 ) -> InlineKeyboardMarkup:
-    """Bangun menu utama grid 2 kolom dengan tombol berwarna Bot API v9.5."""
+    """Bangun menu utama grid 2 kolom dengan paduan tombol berwarna kontras Bot API v9.5+."""
     link_btn = (
         styled_button("✅ Akun Terverifikasi", callback_data="menu:profile", style="success")
         if is_linked
-        else styled_button("🔗 Hubungkan Akun", callback_data="menu:link", style="success")
+        else styled_button("🔗 Hubungkan Akun", callback_data="menu:link", style="primary")
     )
     keyboard = [
         [
@@ -61,19 +61,15 @@ def build_main_menu_keyboard(
             styled_button("🕘 Riwayat Saya", callback_data="menu:history", style="primary"),
         ],
         [
-            styled_button("📱 Buka Aplikasi CekHelm", url=app_download_url, style="primary"),
+            styled_button("📱 Buka Aplikasi CekHelm", url=app_download_url, style="success"),
             link_btn,
         ],
         [
             styled_button("📊 Statistik Saya", callback_data="menu:stats", style="primary"),
-            styled_button("ℹ️ Bantuan", callback_data="menu:help", style="primary"),
+            styled_button("ℹ️ Bantuan", callback_data="menu:help", style="success"),
         ],
         [
-            styled_button(
-                "👤 Profil Saya",
-                callback_data="menu:profile",
-                style="success" if is_linked else "primary",
-            ),
+            styled_button("👤 Profil Saya", callback_data="menu:profile", style="success"),
             styled_button("⚙️ Pengaturan", callback_data="menu:settings", style="primary"),
         ],
     ]
@@ -84,7 +80,7 @@ def build_settings_keyboard(
     notifications_enabled: bool = True,
     language: str = "id",
 ) -> InlineKeyboardMarkup:
-    """Submenu pengaturan notifikasi dan bahasa dengan warna status v9.5."""
+    """Submenu pengaturan notifikasi dan bahasa dengan tombol berwarna."""
     notif_label = "🔔 Notifikasi: Aktif" if notifications_enabled else "🔕 Notifikasi: Mati"
     notif_style = "success" if notifications_enabled else "danger"
     lang_label = "🇮🇩 Bahasa: Indonesia" if language == "id" else "🇬🇧 Language: English"
@@ -94,7 +90,7 @@ def build_settings_keyboard(
             styled_button(lang_label, callback_data="settings:toggle_lang", style="primary"),
         ],
         [
-            styled_button("⬅️ Kembali ke Menu Utama", callback_data="menu:main", style="primary"),
+            styled_button("⬅️ Kembali ke Menu Utama", callback_data="menu:main", style="danger"),
         ],
     ]
     return InlineKeyboardMarkup(keyboard)
@@ -112,7 +108,7 @@ def build_profile_keyboard(is_linked: bool = True) -> InlineKeyboardMarkup:
         )
     else:
         rows.append([styled_button("🔗 Hubungkan Akun", callback_data="menu:link", style="success")])
-    rows.append([styled_button("⬅️ Kembali ke Menu Utama", callback_data="menu:main", style="primary")])
+    rows.append([styled_button("⬅️ Kembali ke Menu Utama", callback_data="menu:main", style="danger")])
     return InlineKeyboardMarkup(rows)
 
 
@@ -121,17 +117,17 @@ def build_link_prompt_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         [
             [styled_button("🔗 Hubungkan Akun Sekarang", callback_data="menu:link", style="success")],
-            [styled_button("⬅️ Kembali ke Menu Utama", callback_data="menu:main", style="primary")],
+            [styled_button("⬅️ Kembali ke Menu Utama", callback_data="menu:main", style="danger")],
         ]
     )
 
 
 def build_back_to_menu_keyboard() -> InlineKeyboardMarkup:
-    """Tombol cepat kembali ke menu utama & deteksi lagi."""
+    """Tombol cepat kembali ke menu utama (merah) & deteksi lagi (hijau)."""
     return InlineKeyboardMarkup(
         [
             [
-                styled_button("⬅️ Menu Utama", callback_data="menu:main", style="primary"),
+                styled_button("⬅️ Menu Utama", callback_data="menu:main", style="danger"),
                 styled_button("📷 Deteksi Lagi", callback_data="menu:detect", style="success"),
             ]
         ]

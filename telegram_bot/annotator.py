@@ -171,3 +171,88 @@ def format_detection_summary(result: Dict[str, Any]) -> str:
         )
 
     return "\n".join(lines)
+
+
+def format_detection_rich_html(result: Dict[str, Any]) -> str:
+    """Bangun tabel HTML Rich Message Bot API (<table bordered>) tanpa angka persen (%) untuk hasil deteksi."""
+    helmet_status = result.get("helmet_status", "unknown")
+    detections: List[Dict[str, Any]] = result.get("detections", []) or []
+    riders: List[Dict[str, Any]] = result.get("riders", []) or []
+
+    rider_count = int(result.get("rider_count", 0))
+    helmet_count = int(result.get("helmet_count", 0))
+    without_helmet_count = int(result.get("without_helmet_count", 0))
+    violations_count = int(result.get("violations_count", without_helmet_count))
+    vehicle_count = int(result.get("vehicle_count", 1 if rider_count > 0 else 0))
+    is_pillion = bool(result.get("is_pillion", False))
+    pillion_count = int(result.get("pillion_count", 0))
+    mirror_count = int(result.get("mirror_count", 0))
+    mirror_status = str(result.get("mirror_status") or "Tidak Terdeteksi")
+
+    if rider_count == 0 and detections:
+        helmet_count = sum(1 for d in detections if d.get("label") == "with_helmet")
+        without_helmet_count = sum(1 for d in detections if d.get("label") == "without_helmet")
+        rider_count = max(
+            sum(1 for d in detections if d.get("label") == "rider"),
+            helmet_count + without_helmet_count,
+        )
+
+    plate_number = (result.get("plate_number") or "").strip()
+    if not plate_number:
+        plate_numbers = [str(p).strip() for p in (result.get("plate_numbers") or []) if str(p).strip()]
+        plate_number = ", ".join(plate_numbers)
+    plate_region = (result.get("plate_region") or "").strip()
+
+    if helmet_status == "without_helmet":
+        status_badge = "🚨 Pelanggaran (Tanpa Helm)"
+    elif helmet_status == "with_helmet":
+        status_badge = "✅ Patuh (Memakai Helm)"
+    else:
+        status_badge = "⚠️ Status Helm Tidak Terdeteksi"
+
+    if is_pillion:
+        bonceng_text = f"Ya ({pillion_count} penumpang • total {rider_count} orang)"
+    elif rider_count > 0:
+        bonceng_text = "Tidak (Berkendara sendiri)"
+    else:
+        bonceng_text = "-"
+
+    plate_display = html.escape(plate_number) if plate_number else "Tidak terbaca"
+    if plate_number and plate_region and plate_region != "Wilayah Tidak Diketahui":
+        plate_display = f"{plate_display} ({html.escape(plate_region)})"
+
+    parts = [
+        "<p><b>🛡️ HASIL ANALISIS CEKHELM</b></p>",
+        "<table bordered>",
+        "<tr><th>PARAMETER</th><th>HASIL DETEKSI</th></tr>",
+        f"<tr><td><b>Status</b></td><td><b>{status_badge}</b></td></tr>",
+        f"<tr><td><b>Pengendara</b></td><td>{rider_count} orang ({vehicle_count} unit motor)</td></tr>",
+        f"<tr><td><b>Boncengan</b></td><td>{html.escape(bonceng_text)}</td></tr>",
+        f"<tr><td><b>Pakai Helm</b></td><td>{helmet_count} orang</td></tr>",
+        f"<tr><td><b>Tanpa Helm</b></td><td>{without_helmet_count} orang</td></tr>",
+        f"<tr><td><b>Plat Nomor</b></td><td>{plate_display}</td></tr>",
+        f"<tr><td><b>Spion Motor</b></td><td>{html.escape(mirror_status)} ({mirror_count})</td></tr>",
+        f"<tr><td><b>Pelanggaran</b></td><td><b>{violations_count}</b></td></tr>",
+        "</table>",
+    ]
+
+    if riders:
+        parts.append("<table bordered>")
+        parts.append("<tr><th>POSISI</th><th>HELM &amp; PLAT</th></tr>")
+        for idx, r in enumerate(riders, 1):
+            st = r.get("helmet_status", "unknown")
+            st_lbl = (
+                "Pakai Helm ✅"
+                if st == "with_helmet"
+                else ("Tanpa Helm 🚨" if st == "without_helmet" else "Tidak Terdeteksi ⚠️")
+            )
+            role_lbl = "Pengemudi" if idx == 1 else f"Boncengan #{idx - 1}"
+            p_info = r.get("plate") or {}
+            p_txt = (p_info.get("text") or "").strip()
+            p_suffix = f" (Plat: <code>{html.escape(p_txt)}</code>)" if p_txt else ""
+            parts.append(
+                f"<tr><td><b>{html.escape(role_lbl)}</b></td><td>{st_lbl}{p_suffix}</td></tr>"
+            )
+        parts.append("</table>")
+
+    return "".join(parts)
