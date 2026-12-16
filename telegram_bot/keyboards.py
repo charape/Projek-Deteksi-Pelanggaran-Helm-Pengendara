@@ -65,12 +65,16 @@ def build_main_menu_keyboard(
             link_btn,
         ],
         [
-            styled_button("📊 Statistik Saya", callback_data="menu:stats"),
-            styled_button("ℹ️ Bantuan", callback_data="menu:help"),
+            styled_button("📊 Statistik Saya", callback_data="menu:stats", style="primary"),
+            styled_button("ℹ️ Bantuan", callback_data="menu:help", style="primary"),
         ],
         [
-            styled_button("👤 Profil Saya", callback_data="menu:profile", style="success" if is_linked else None),
-            styled_button("⚙️ Pengaturan", callback_data="menu:settings"),
+            styled_button(
+                "👤 Profil Saya",
+                callback_data="menu:profile",
+                style="success" if is_linked else "primary",
+            ),
+            styled_button("⚙️ Pengaturan", callback_data="menu:settings", style="primary"),
         ],
     ]
     return InlineKeyboardMarkup(keyboard)

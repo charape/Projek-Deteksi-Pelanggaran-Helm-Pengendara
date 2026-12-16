@@ -23,12 +23,19 @@ def test_keyboards_emit_bot_api_v95_colored_styles():
     kb = build_main_menu_keyboard("https://example.com/releases", is_linked=False)
     flat = [btn.to_dict() for row in kb.inline_keyboard for btn in row]
     styles = {b["text"]: b.get("style") for b in flat}
+    assert all(b.get("style") in {"primary", "success", "danger"} for b in flat), styles
     assert styles["📷 Deteksi Foto"] == "primary"
     assert styles["🔗 Hubungkan Akun"] == "success"
+    assert styles["📊 Statistik Saya"] == "primary"
+    assert styles["ℹ️ Bantuan"] == "primary"
+    assert styles["👤 Profil Saya"] == "primary"
+    assert styles["⚙️ Pengaturan"] == "primary"
 
     kb_linked = build_main_menu_keyboard("https://example.com/releases", is_linked=True)
     flat_linked = [btn.to_dict() for row in kb_linked.inline_keyboard for btn in row]
+    assert all(b.get("style") in {"primary", "success", "danger"} for b in flat_linked)
     assert any(b["text"] == "✅ Akun Terverifikasi" and b.get("style") == "success" for b in flat_linked)
+    assert any(b["text"] == "👤 Profil Saya" and b.get("style") == "success" for b in flat_linked)
 
     prof_kb = build_profile_keyboard(is_linked=True)
     prof_flat = [btn.to_dict() for row in prof_kb.inline_keyboard for btn in row]
