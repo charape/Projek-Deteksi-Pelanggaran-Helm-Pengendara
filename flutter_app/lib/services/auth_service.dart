@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 
 import '../core/constants/api_config.dart';
@@ -44,15 +45,18 @@ class AuthSessionResult {
 class _RemoteAuthConfig {
   final String webClientId;
   final bool browserOAuthEnabled;
+  final List<String> androidRegisteredSha1s;
 
   const _RemoteAuthConfig({
     required this.webClientId,
     required this.browserOAuthEnabled,
+    required this.androidRegisteredSha1s,
   });
 }
 
 class AuthService {
   static const MethodChannel _oauthChannel = MethodChannel('id.cekhelm.mobile/oauth');
+  static const String _prefFailedNativeSha1Key = 'cekhelm_failed_native_google_sha1';
   final http.Client _client;
   GoogleSignIn? _googleSignInInstance;
   String? _activeGoogleClientId;
@@ -73,9 +77,14 @@ class AuthService {
         if (decoded is Map<String, dynamic>) {
           final remoteId = (decoded['google_web_client_id'] ?? '').toString().trim();
           final browserOk = decoded['google_browser_oauth_enabled'] == true;
+          final rawSha1s = decoded['android_registered_sha1s'];
+          final sha1List = rawSha1s is List
+              ? rawSha1s.map((e) => e.toString().trim().toUpperCase()).where((e) => e.isNotEmpty).toList()
+              : const <String>[];
           return _RemoteAuthConfig(
             webClientId: remoteId.isNotEmpty ? remoteId : ApiConfig.googleWebClientId.trim(),
             browserOAuthEnabled: browserOk,
+            androidRegisteredSha1s: sha1List,
           );
         }
       }
@@ -85,7 +94,41 @@ class AuthService {
     return _RemoteAuthConfig(
       webClientId: ApiConfig.googleWebClientId.trim(),
       browserOAuthEnabled: false,
+      androidRegisteredSha1s: const <String>[],
     );
+  }
+
+  Future<bool> _shouldSkipNativeGooglePicker(
+    _RemoteAuthConfig cfg,
+    String runtimeSha1,
+  ) async {
+    if (_injectedGoogleSignIn || kIsWeb || !Platform.isAndroid || !cfg.browserOAuthEnabled) {
+      return false;
+    }
+    final normalized = runtimeSha1.trim().toUpperCase();
+    // Jika APK ditandatangani runner dengan SHA-1 selain yang terdaftar, langsung pakai 1x Custom Tabs
+    if (normalized.isNotEmpty &&
+        cfg.androidRegisteredSha1s.isNotEmpty &&
+        !cfg.androidRegisteredSha1s.contains(normalized)) {
+      return true;
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final failedSha1 = (prefs.getString(_prefFailedNativeSha1Key) ?? '').trim().toUpperCase();
+      if (normalized.isNotEmpty && failedSha1 == normalized) {
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  Future<void> _rememberFailedNativeSha1(String runtimeSha1) async {
+    final normalized = runtimeSha1.trim().toUpperCase();
+    if (normalized.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefFailedNativeSha1Key, normalized);
+    } catch (_) {}
   }
 
   Future<String> _getAndroidSigningSha1() async {
@@ -276,6 +319,10 @@ class AuthService {
 
   Future<AuthSessionResult> signInWithGoogle() async {
     final cfg = await _fetchAuthConfig();
+    final runtimeSha1 = await _getAndroidSigningSha1();
+    if (await _shouldSkipNativeGooglePicker(cfg, runtimeSha1)) {
+      return await _signInWithGoogleBrowser();
+    }
     try {
       if (cfg.webClientId.isEmpty) {
         throw const ApiException(
@@ -328,17 +375,17 @@ class AuthService {
     } catch (e) {
       final err = e.toString();
       if (err.contains('ApiException: 10') || err.contains('sign_in_failed')) {
+        await _rememberFailedNativeSha1(runtimeSha1);
         if (!kIsWeb && Platform.isAndroid && cfg.browserOAuthEnabled) {
           try {
             return await _signInWithGoogleBrowser();
           } on ApiException {
             rethrow;
           } catch (browserErr) {
-            throw ApiException('Login Google via browser gagal: $browserErr');
+            throw ApiException('Login Google gagal: $browserErr');
           }
         }
-        final sha1 = await _getAndroidSigningSha1();
-        final shaNote = sha1.isNotEmpty ? ' (SHA-1 APK: $sha1)' : '';
+        final shaNote = runtimeSha1.isNotEmpty ? ' (SHA-1 APK: $runtimeSha1)' : '';
         throw ApiException(
           'Konfigurasi OAuth Android belum cocok di Google Cloud Console$shaNote. '
           'Pastikan email terdaftar di Test Users atau masuk dengan Email / Username.',

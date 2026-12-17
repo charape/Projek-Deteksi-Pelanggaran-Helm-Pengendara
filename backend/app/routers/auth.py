@@ -108,10 +108,12 @@ def get_auth_config() -> Dict[str, Any]:
     raw_ids = [c.strip() for c in (settings.google_web_client_id or "").split(",") if c.strip()]
     primary_client_id = raw_ids[0] if raw_ids else ""
     has_secret = bool((settings.google_web_client_secret or "").strip())
+    sha1s = [s.strip().upper() for s in (settings.android_registered_sha1s or "").split(",") if s.strip()]
     return {
         "google_web_client_id": primary_client_id,
         "google_login_enabled": bool(primary_client_id),
         "google_browser_oauth_enabled": bool(primary_client_id and has_secret),
+        "android_registered_sha1s": sha1s,
     }
 
 

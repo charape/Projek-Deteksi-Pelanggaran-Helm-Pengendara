@@ -2,10 +2,13 @@ package id.cekhelm.mobile
 
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import androidx.browser.customtabs.CustomTabColorSchemeParams
+import androidx.browser.customtabs.CustomTabsIntent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -31,10 +34,24 @@ class MainActivity : FlutterActivity() {
                         pendingOAuthResult = result
                         awaitingBrowserReturn = true
                         try {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                                addCategory(Intent.CATEGORY_BROWSABLE)
+                            val parsed = Uri.parse(url)
+                            try {
+                                val colorParams = CustomTabColorSchemeParams.Builder()
+                                    .setToolbarColor(Color.parseColor("#0F295C"))
+                                    .build()
+                                val customTabsIntent = CustomTabsIntent.Builder()
+                                    .setDefaultColorSchemeParams(colorParams)
+                                    .setShowTitle(true)
+                                    .build()
+                                customTabsIntent.intent.addFlags(Intent.FLAG_ACTIVITY_NO_HISTORY)
+                                customTabsIntent.launchUrl(this, parsed)
+                            } catch (_: Exception) {
+                                val intent = Intent(Intent.ACTION_VIEW, parsed).apply {
+                                    addCategory(Intent.CATEGORY_BROWSABLE)
+                                    addFlags(Intent.FLAG_ACTIVITY_NO_HISTORY)
+                                }
+                                startActivity(intent)
                             }
-                            startActivity(intent)
                         } catch (e: Exception) {
                             awaitingBrowserReturn = false
                             pendingOAuthResult = null
