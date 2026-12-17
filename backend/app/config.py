@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 60
     refresh_token_expire_days: int = 30
     google_web_client_id: str = ""
+    google_web_client_secret: str = ""
     apple_client_id: str = ""
 
     # Akun Administrator bawaan (dapat diubah via .env)

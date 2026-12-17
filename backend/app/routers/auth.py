@@ -1,15 +1,20 @@
 """Router autentikasi: Email/Password, Google/Apple OAuth, Refresh Rotation, Logout, & Reset Sandi."""
 
+import html
 import logging
 import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict
+from urllib.parse import urlencode
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from ..auth_utils import (
     create_access_token,
+    create_oauth_state_token,
     create_refresh_token,
     decode_token,
     get_current_user,
@@ -17,7 +22,9 @@ from ..auth_utils import (
     hash_reset_code,
     send_reset_code_email,
     verify_apple_identity_token,
+    verify_google_access_token,
     verify_google_id_token,
+    verify_oauth_state_token,
     verify_password,
 )
 from ..config import settings
@@ -100,9 +107,11 @@ def get_auth_config() -> Dict[str, Any]:
     """Konfigurasi publik autentikasi agar APK/Web selalu sinkron dengan Client ID aktif server."""
     raw_ids = [c.strip() for c in (settings.google_web_client_id or "").split(",") if c.strip()]
     primary_client_id = raw_ids[0] if raw_ids else ""
+    has_secret = bool((settings.google_web_client_secret or "").strip())
     return {
         "google_web_client_id": primary_client_id,
         "google_login_enabled": bool(primary_client_id),
+        "google_browser_oauth_enabled": bool(primary_client_id and has_secret),
     }
 
 
@@ -252,16 +261,12 @@ def logout(
     return {"status": "ok", "message": "Berhasil keluar akun."}
 
 
-@router.post("/google", response_model=TokenResponse)
-def login_with_google(payload: GoogleAuthRequest) -> TokenResponse:
-    """Masuk atau daftar otomatis menggunakan Google ID Token asli."""
-    id_info = verify_google_id_token(payload.id_token)
+def _upsert_google_user(id_info: Dict[str, Any]) -> Dict[str, Any]:
     email = str(id_info["email"]).strip().lower()
     name = str(id_info.get("name") or email.split("@")[0]).strip()
     picture = str(id_info.get("picture") or "").strip()
     sub = str(id_info.get("sub") or "").strip()
 
-    # Cari lewat provider_sub terlebih dahulu, baru fallback ke email
     user = get_user_by_provider_sub("google", sub) or get_user_by_email(email)
     if user:
         updates: Dict[str, Any] = {"is_verified": 1}
@@ -282,8 +287,132 @@ def login_with_google(payload: GoogleAuthRequest) -> TokenResponse:
             provider_sub=sub,
             is_verified=1,
         )
+    return user
 
+
+def _mobile_callback_url(request: Request) -> str:
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "https").split(",")[0].strip()
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc).split(",")[0].strip()
+    if host.endswith("ilhams.my.id"):
+        proto = "https"
+    return f"{proto}://{host}/api/v1/auth/google/mobile-callback"
+
+
+@router.post("/google", response_model=TokenResponse)
+def login_with_google(payload: GoogleAuthRequest) -> TokenResponse:
+    """Masuk atau daftar otomatis menggunakan Google ID Token maupun Access Token Web."""
+    if (payload.id_token or "").strip():
+        id_info = verify_google_id_token(payload.id_token.strip())
+    else:
+        id_info = verify_google_access_token((payload.access_token or "").strip())
+    user = _upsert_google_user(id_info)
     return _issue_tokens(user)
+
+
+@router.get("/google/mobile-start")
+def google_mobile_start(request: Request):
+    """Mulai login Google OAuth2 via browser sistem sebagai fallback universal APK."""
+    raw_ids = [c.strip() for c in (settings.google_web_client_id or "").split(",") if c.strip()]
+    client_id = raw_ids[0] if raw_ids else ""
+    client_secret = (settings.google_web_client_secret or "").strip()
+    if not client_id or not client_secret:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="OAuth browser Google belum dikonfigurasi pada server.",
+        )
+    params = urlencode(
+        {
+            "client_id": client_id,
+            "redirect_uri": _mobile_callback_url(request),
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": create_oauth_state_token(),
+            "prompt": "select_account",
+        }
+    )
+    return RedirectResponse(f"https://accounts.google.com/o/oauth2/v2/auth?{params}", status_code=302)
+
+
+@router.get("/google/mobile-callback", response_class=HTMLResponse)
+def google_mobile_callback(
+    request: Request,
+    code: str = "",
+    state: str = "",
+    error: str = "",
+) -> HTMLResponse:
+    """Terima callback Google OAuth2 dan arahkan token kembali ke aplikasi CekHelm via cekhelm://auth/google."""
+    def _redirect_html(deep_link: str, title: str, message: str) -> HTMLResponse:
+        safe_link = html.escape(deep_link, quote=True)
+        body = (
+            "<!doctype html><html><head><meta charset='utf-8'/>"
+            "<meta name='viewport' content='width=device-width,initial-scale=1'/>"
+            f"<meta http-equiv='refresh' content='0;url={safe_link}'/>"
+            "<title>CekHelm Login</title>"
+            "<style>body{font-family:sans-serif;background:#070D1A;color:#F8FAFC;display:flex;"
+            "align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center}"
+            ".card{background:#10192D;border:1px solid #243456;border-radius:16px;padding:24px;max-width:360px}"
+            ".btn{display:inline-block;margin-top:16px;padding:12px 20px;background:#2563EB;color:#fff;"
+            "text-decoration:none;border-radius:10px;font-weight:700}</style></head><body>"
+            f"<div class='card'><h3>{html.escape(title)}</h3><p>{html.escape(message)}</p>"
+            f"<a class='btn' href='{safe_link}'>Kembali ke CekHelm</a></div>"
+            f"<script>window.location.replace({deep_link!r});</script></body></html>"
+        )
+        return HTMLResponse(content=body, status_code=200)
+
+    if error:
+        return _redirect_html(
+            f"cekhelm://auth/google?{urlencode({'error': error})}",
+            "Login Dibatalkan",
+            f"Google mengembalikan status: {error}",
+        )
+    if not code or not state:
+        return _redirect_html(
+            "cekhelm://auth/google?error=missing_code",
+            "Parameter Tidak Lengkap",
+            "Kode otorisasi Google tidak ditemukan.",
+        )
+
+    try:
+        verify_oauth_state_token(state)
+        raw_ids = [c.strip() for c in (settings.google_web_client_id or "").split(",") if c.strip()]
+        client_id = raw_ids[0] if raw_ids else ""
+        client_secret = (settings.google_web_client_secret or "").strip()
+        with httpx.Client(timeout=15.0) as client:
+            tok_resp = client.post(
+                "https://oauth2.googleapis.com/token",
+                data={
+                    "code": code,
+                    "client_id": client_id,
+                    "client_secret": client_secret,
+                    "redirect_uri": _mobile_callback_url(request),
+                    "grant_type": "authorization_code",
+                },
+            )
+            tok_resp.raise_for_status()
+            tok_data = tok_resp.json()
+        id_tok = str(tok_data.get("id_token") or "").strip()
+        acc_tok = str(tok_data.get("access_token") or "").strip()
+        id_info = verify_google_id_token(id_tok) if id_tok else verify_google_access_token(acc_tok)
+        user = _upsert_google_user(id_info)
+        tokens = _issue_tokens(user)
+        deep_link = "cekhelm://auth/google?" + urlencode(
+            {
+                "access_token": tokens.access_token,
+                "refresh_token": tokens.refresh_token,
+            }
+        )
+        return _redirect_html(
+            deep_link,
+            "Login Google Berhasil ✅",
+            "Mengalihkan Anda kembali ke aplikasi CekHelm...",
+        )
+    except Exception as exc:
+        logger.warning("Mobile Google OAuth callback gagal: %s", exc)
+        return _redirect_html(
+            f"cekhelm://auth/google?{urlencode({'error': 'callback_failed'})}",
+            "Login Google Gagal",
+            "Silakan kembali ke aplikasi CekHelm dan coba lagi.",
+        )
 
 
 @router.post("/apple", response_model=TokenResponse)

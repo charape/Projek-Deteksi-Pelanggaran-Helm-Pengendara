@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
@@ -40,7 +41,18 @@ class AuthSessionResult {
   }
 }
 
+class _RemoteAuthConfig {
+  final String webClientId;
+  final bool browserOAuthEnabled;
+
+  const _RemoteAuthConfig({
+    required this.webClientId,
+    required this.browserOAuthEnabled,
+  });
+}
+
 class AuthService {
+  static const MethodChannel _oauthChannel = MethodChannel('id.cekhelm.mobile/oauth');
   final http.Client _client;
   GoogleSignIn? _googleSignInInstance;
   String? _activeGoogleClientId;
@@ -51,7 +63,7 @@ class AuthService {
         _googleSignInInstance = googleSignIn,
         _injectedGoogleSignIn = googleSignIn != null;
 
-  Future<String> _resolveGoogleWebClientId() async {
+  Future<_RemoteAuthConfig> _fetchAuthConfig() async {
     try {
       final resp = await _client
           .get(Uri.parse('${ApiConfig.baseUrl}/api/v1/auth/config'))
@@ -60,15 +72,71 @@ class AuthService {
         final decoded = jsonDecode(resp.body);
         if (decoded is Map<String, dynamic>) {
           final remoteId = (decoded['google_web_client_id'] ?? '').toString().trim();
-          if (remoteId.isNotEmpty) {
-            return remoteId;
-          }
+          final browserOk = decoded['google_browser_oauth_enabled'] == true;
+          return _RemoteAuthConfig(
+            webClientId: remoteId.isNotEmpty ? remoteId : ApiConfig.googleWebClientId.trim(),
+            browserOAuthEnabled: browserOk,
+          );
         }
       }
     } catch (_) {
       // Jatuh ke nilai compile-time bila endpoint config sedang tidak terjangkau
     }
-    return ApiConfig.googleWebClientId.trim();
+    return _RemoteAuthConfig(
+      webClientId: ApiConfig.googleWebClientId.trim(),
+      browserOAuthEnabled: false,
+    );
+  }
+
+  Future<String> _getAndroidSigningSha1() async {
+    if (kIsWeb || !Platform.isAndroid) return '';
+    try {
+      final sha1 = await _oauthChannel.invokeMethod<String>('getSigningSha1');
+      return (sha1 ?? '').trim();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Future<AuthSessionResult> _signInWithGoogleBrowser() async {
+    final startUrl = '${ApiConfig.baseUrl}/api/v1/auth/google/mobile-start';
+    final callbackUriStr = await _oauthChannel.invokeMethod<String>(
+      'startGoogleBrowserOAuth',
+      {'url': startUrl},
+    );
+    if (callbackUriStr == null || callbackUriStr.trim().isEmpty) {
+      throw const ApiException('Masuk dengan Google dibatalkan.');
+    }
+    final uri = Uri.parse(callbackUriStr);
+    final err = (uri.queryParameters['error'] ?? '').trim();
+    if (err.isNotEmpty) {
+      throw ApiException('Otorisasi Google gagal ($err). Silakan coba lagi.');
+    }
+    final accessToken = (uri.queryParameters['access_token'] ?? '').trim();
+    final refreshToken = (uri.queryParameters['refresh_token'] ?? '').trim();
+    if (accessToken.isEmpty || refreshToken.isEmpty) {
+      throw const ApiException('Sesi login Google tidak diterima dari server.');
+    }
+
+    final profResp = await _client
+        .get(
+          Uri.parse('${ApiConfig.baseUrl}/api/v1/profile'),
+          headers: {'Authorization': 'Bearer $accessToken'},
+        )
+        .timeout(ApiConfig.requestTimeout);
+    if (profResp.statusCode != 200) {
+      throw ApiException(
+        _extractError(profResp, 'Gagal memuat profil akun Google.'),
+        statusCode: profResp.statusCode,
+      );
+    }
+    return AuthSessionResult(
+      accessToken: accessToken,
+      refreshToken: refreshToken,
+      user: UserModel.fromJson(
+        jsonDecode(profResp.body) as Map<String, dynamic>,
+      ),
+    );
   }
 
   GoogleSignIn _getGoogleSignIn(String webClientId) {
@@ -207,21 +275,22 @@ class AuthService {
   }
 
   Future<AuthSessionResult> signInWithGoogle() async {
+    final cfg = await _fetchAuthConfig();
     try {
-      final webClientId = await _resolveGoogleWebClientId();
-      if (webClientId.isEmpty) {
+      if (cfg.webClientId.isEmpty) {
         throw const ApiException(
           'Login Google belum dikonfigurasi pada server. '
-          'Silakan hubungi admin atau masuk menggunakan Email / Username & Kata Sandi.',
+          'Silakan masuk menggunakan Email / Username & Kata Sandi.',
         );
       }
-      final account = await _getGoogleSignIn(webClientId).signIn();
+      final account = await _getGoogleSignIn(cfg.webClientId).signIn();
       if (account == null) {
         throw const ApiException('Masuk dengan Google dibatalkan.');
       }
       final auth = await account.authentication;
-      final idToken = auth.idToken;
-      if (idToken == null || idToken.isEmpty) {
+      final idToken = (auth.idToken ?? '').trim();
+      final googleAccessToken = (auth.accessToken ?? '').trim();
+      if (idToken.isEmpty && googleAccessToken.isEmpty) {
         throw const ApiException(
           'Token Google tidak diterima. Pastikan Web Client ID Google aktif pada server.',
         );
@@ -231,7 +300,11 @@ class AuthService {
           .post(
             Uri.parse('${ApiConfig.baseUrl}/api/v1/auth/google'),
             headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'id_token': idToken}),
+            body: jsonEncode({
+              if (idToken.isNotEmpty) 'id_token': idToken,
+              if (idToken.isEmpty && googleAccessToken.isNotEmpty)
+                'access_token': googleAccessToken,
+            }),
           )
           .timeout(ApiConfig.requestTimeout);
 
@@ -255,9 +328,20 @@ class AuthService {
     } catch (e) {
       final err = e.toString();
       if (err.contains('ApiException: 10') || err.contains('sign_in_failed')) {
-        throw const ApiException(
-          'Konfigurasi OAuth Android (SHA-1 / Package Name) belum cocok di Google Cloud Console. '
-          'Pastikan email Anda terdaftar sebagai Test User di Google Auth Platform atau masuk dengan Email & Kata Sandi.',
+        if (!kIsWeb && Platform.isAndroid && cfg.browserOAuthEnabled) {
+          try {
+            return await _signInWithGoogleBrowser();
+          } on ApiException {
+            rethrow;
+          } catch (browserErr) {
+            throw ApiException('Login Google via browser gagal: $browserErr');
+          }
+        }
+        final sha1 = await _getAndroidSigningSha1();
+        final shaNote = sha1.isNotEmpty ? ' (SHA-1 APK: $sha1)' : '';
+        throw ApiException(
+          'Konfigurasi OAuth Android belum cocok di Google Cloud Console$shaNote. '
+          'Pastikan email terdaftar di Test Users atau masuk dengan Email / Username.',
         );
       }
       if (err.contains('network_error')) {

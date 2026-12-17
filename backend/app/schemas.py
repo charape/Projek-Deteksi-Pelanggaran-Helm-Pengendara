@@ -2,7 +2,7 @@
 
 from typing import List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 class BoundingBox(BaseModel):
@@ -118,7 +118,16 @@ class LoginRequest(BaseModel):
 
 
 class GoogleAuthRequest(BaseModel):
-    id_token: str = Field(..., min_length=10)
+    id_token: Optional[str] = None
+    access_token: Optional[str] = None
+
+    @model_validator(mode="after")
+    def _validate_any_token(self) -> "GoogleAuthRequest":
+        id_tok = (self.id_token or "").strip()
+        acc_tok = (self.access_token or "").strip()
+        if len(id_tok) < 10 and len(acc_tok) < 10:
+            raise ValueError("id_token atau access_token Google wajib diisi.")
+        return self
 
 
 class AppleAuthRequest(BaseModel):

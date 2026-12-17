@@ -161,3 +161,53 @@ def test_default_administrator_login_with_username_admin(tmp_path, monkeypatch):
     assert cfg.status_code == 200
     assert "google_web_client_id" in cfg.json()
     assert "google_login_enabled" in cfg.json()
+    assert "google_browser_oauth_enabled" in cfg.json()
+
+
+def test_google_access_token_and_mobile_start(tmp_path, monkeypatch):
+    """POST /api/v1/auth/google mendukung access_token Web dan /google/mobile-start mengarahkan ke Google."""
+    from fastapi.testclient import TestClient
+
+    from app.config import settings
+    from app.database import init_db
+    from app.main import app
+    from app.routers import auth as auth_router
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "google_test.db"))
+    monkeypatch.setattr(
+        settings,
+        "google_web_client_id",
+        "818965264025-8870l3120evngi718nutq2e0hvnegoo1.apps.googleusercontent.com",
+    )
+    monkeypatch.setattr(settings, "google_web_client_secret", "dummy-secret-for-test")
+    init_db()
+
+    monkeypatch.setattr(
+        auth_router,
+        "verify_google_access_token",
+        lambda tok: {
+            "sub": "google-sub-web-1",
+            "email": "webuser@cekhelm.id",
+            "name": "Pengguna Web",
+            "email_verified": True,
+        },
+    )
+
+    client = TestClient(app)
+    resp = client.post("/api/v1/auth/google", json={"access_token": "ya29.dummy-web-access-token"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["user"]["email"] == "webuser@cekhelm.id"
+    assert resp.json()["user"]["auth_provider"] == "google"
+
+    cfg = client.get("/api/v1/auth/config")
+    assert cfg.json()["google_browser_oauth_enabled"] is True
+
+    start = client.get(
+        "/api/v1/auth/google/mobile-start",
+        headers={"X-Forwarded-Host": "penilangan.ilhams.my.id", "X-Forwarded-Proto": "https"},
+        follow_redirects=False,
+    )
+    assert start.status_code == 302
+    loc = start.headers["location"]
+    assert "accounts.google.com/o/oauth2/v2/auth" in loc
+    assert "penilangan.ilhams.my.id%2Fapi%2Fv1%2Fauth%2Fgoogle%2Fmobile-callback" in loc
