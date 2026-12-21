@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     refresh_token_expire_days: int = 30
     google_web_client_id: str = ""
     google_web_client_secret: str = ""
-    android_registered_sha1s: str = "30:6D:AC:78:B9:17:A5:2A:9C:BB:FD:6D:78:03:D6:70:61:26:B4:26"
+    android_registered_sha1s: str = "30:6D:AC:78:B9:17:A5:2A:9C:BB:FD:6D:78:03:D6:70:61:26:B4:26,82:6A:6A:23:57:49:73:21:B1:1F:B8:2E:11:BC:26:D6:83:FD:59:59"
     apple_client_id: str = ""
 
     # Akun Administrator bawaan (dapat diubah via .env)

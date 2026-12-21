@@ -324,9 +324,8 @@ class AuthService {
           packageName: _androidPackageName,
           sha1: runtimeSha1,
           message:
-              'Login Google Native ditolak oleh Google Play Services (ApiException: 10). '
-              'Daftarkan SHA-1 APK ini ke Android OAuth Client di Google Cloud Console '
-              'dan pastikan email terdaftar sebagai Test User.$shaInfo',
+              'Login Google belum dapat diverifikasi pada build aplikasi ini (kode 10). '
+              'Pastikan sertifikat aplikasi sudah terdaftar di Google Cloud Console.$shaInfo',
         );
       }
       if (combined.contains('network_error') || combined.contains('ApiException: 7')) {
@@ -349,9 +348,8 @@ class AuthService {
           packageName: _androidPackageName,
           sha1: runtimeSha1,
           message:
-              'Login Google Native ditolak oleh Google Play Services (ApiException: 10). '
-              'Daftarkan SHA-1 APK ini ke Android OAuth Client di Google Cloud Console '
-              'dan pastikan email terdaftar sebagai Test User.$shaInfo',
+              'Login Google belum dapat diverifikasi pada build aplikasi ini (kode 10). '
+              'Pastikan sertifikat aplikasi sudah terdaftar di Google Cloud Console.$shaInfo',
         );
       }
       if (err.contains('network_error')) {

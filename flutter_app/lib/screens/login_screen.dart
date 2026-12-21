@@ -89,7 +89,7 @@ class _LoginScreenState extends State<LoginScreen> {
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Konfigurasi Google Android'),
+          title: const Text('Verifikasi Google Diperlukan'),
           content: SelectableText(cfgErr.message),
           actions: [
             if (cfgErr.sha1.isNotEmpty)
