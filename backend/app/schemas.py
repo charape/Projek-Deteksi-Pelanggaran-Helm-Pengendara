@@ -92,6 +92,7 @@ class UserProfileResponse(BaseModel):
     location: str = ""
     avatar_url: str = ""
     auth_provider: str = "email"
+    has_password: bool = False
     is_verified: bool = True
     telegram_linked: bool = False
     telegram_username: str = ""
@@ -152,6 +153,11 @@ class ResetPasswordRequest(BaseModel):
     email: str = Field(..., min_length=5, max_length=150)
     code: str = Field(..., min_length=6, max_length=12)
     new_password: str = Field(..., min_length=8, max_length=128)
+
+
+class SetPasswordRequest(BaseModel):
+    new_password: str = Field(..., min_length=8, max_length=128)
+    current_password: Optional[str] = Field(default=None, max_length=128)
 
 
 class TokenResponse(BaseModel):

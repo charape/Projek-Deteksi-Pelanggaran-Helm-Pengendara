@@ -431,8 +431,9 @@ def revoke_all_user_refresh_tokens(user_id: str) -> None:
 
 # --- Password Reset Operations ---
 
-def create_password_reset(email: str, code_hash: str, expires_at: str) -> None:
+def create_password_reset(email: str, code_hash: str, expires_at: str) -> str:
     clean_email = email.strip().lower()
+    reset_id = str(uuid.uuid4())
     with get_db() as conn:
         conn.execute(
             "UPDATE password_resets SET used = 1 WHERE lower(email) = ? AND used = 0",
@@ -443,8 +444,9 @@ def create_password_reset(email: str, code_hash: str, expires_at: str) -> None:
             INSERT INTO password_resets (id, email, reset_code, code_hash, attempts, expires_at, used, created_at)
             VALUES (?, ?, '', ?, 0, ?, 0, ?)
             """,
-            (str(uuid.uuid4()), clean_email, code_hash, expires_at, utc_now_iso()),
+            (reset_id, clean_email, code_hash, expires_at, utc_now_iso()),
         )
+    return reset_id
 
 
 def get_latest_active_password_reset(email: str) -> Optional[Dict[str, Any]]:

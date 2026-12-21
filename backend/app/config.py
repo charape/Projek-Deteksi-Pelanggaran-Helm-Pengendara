@@ -61,6 +61,7 @@ class Settings(BaseSettings):
     inference_imgsz: int = 416
 
     # SMTP untuk reset kata sandi
+    reset_code_expire_minutes: int = 15
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""

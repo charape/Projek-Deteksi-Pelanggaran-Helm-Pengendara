@@ -3,10 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 
 import '../core/constants/api_config.dart';
@@ -20,6 +19,21 @@ class ApiException implements Exception {
 
   @override
   String toString() => message;
+}
+
+class AuthCancelledException extends ApiException {
+  const AuthCancelledException([super.message = 'Proses masuk dibatalkan.']);
+}
+
+class GoogleConfigMismatchException extends ApiException {
+  final String packageName;
+  final String sha1;
+
+  const GoogleConfigMismatchException({
+    required this.packageName,
+    required this.sha1,
+    required String message,
+  }) : super(message);
 }
 
 class AuthSessionResult {
@@ -44,19 +58,17 @@ class AuthSessionResult {
 
 class _RemoteAuthConfig {
   final String webClientId;
-  final bool browserOAuthEnabled;
   final List<String> androidRegisteredSha1s;
 
   const _RemoteAuthConfig({
     required this.webClientId,
-    required this.browserOAuthEnabled,
     required this.androidRegisteredSha1s,
   });
 }
 
 class AuthService {
   static const MethodChannel _oauthChannel = MethodChannel('id.cekhelm.mobile/oauth');
-  static const String _prefFailedNativeSha1Key = 'cekhelm_failed_native_google_sha1';
+  static const String _androidPackageName = 'id.cekhelm.mobile';
   final http.Client _client;
   GoogleSignIn? _googleSignInInstance;
   String? _activeGoogleClientId;
@@ -76,14 +88,12 @@ class AuthService {
         final decoded = jsonDecode(resp.body);
         if (decoded is Map<String, dynamic>) {
           final remoteId = (decoded['google_web_client_id'] ?? '').toString().trim();
-          final browserOk = decoded['google_browser_oauth_enabled'] == true;
           final rawSha1s = decoded['android_registered_sha1s'];
           final sha1List = rawSha1s is List
               ? rawSha1s.map((e) => e.toString().trim().toUpperCase()).where((e) => e.isNotEmpty).toList()
               : const <String>[];
           return _RemoteAuthConfig(
             webClientId: remoteId.isNotEmpty ? remoteId : ApiConfig.googleWebClientId.trim(),
-            browserOAuthEnabled: browserOk,
             androidRegisteredSha1s: sha1List,
           );
         }
@@ -93,42 +103,8 @@ class AuthService {
     }
     return _RemoteAuthConfig(
       webClientId: ApiConfig.googleWebClientId.trim(),
-      browserOAuthEnabled: false,
       androidRegisteredSha1s: const <String>[],
     );
-  }
-
-  Future<bool> _shouldSkipNativeGooglePicker(
-    _RemoteAuthConfig cfg,
-    String runtimeSha1,
-  ) async {
-    if (_injectedGoogleSignIn || kIsWeb || !Platform.isAndroid || !cfg.browserOAuthEnabled) {
-      return false;
-    }
-    final normalized = runtimeSha1.trim().toUpperCase();
-    // Jika APK ditandatangani runner dengan SHA-1 selain yang terdaftar, langsung pakai 1x Custom Tabs
-    if (normalized.isNotEmpty &&
-        cfg.androidRegisteredSha1s.isNotEmpty &&
-        !cfg.androidRegisteredSha1s.contains(normalized)) {
-      return true;
-    }
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final failedSha1 = (prefs.getString(_prefFailedNativeSha1Key) ?? '').trim().toUpperCase();
-      if (normalized.isNotEmpty && failedSha1 == normalized) {
-        return true;
-      }
-    } catch (_) {}
-    return false;
-  }
-
-  Future<void> _rememberFailedNativeSha1(String runtimeSha1) async {
-    final normalized = runtimeSha1.trim().toUpperCase();
-    if (normalized.isEmpty) return;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_prefFailedNativeSha1Key, normalized);
-    } catch (_) {}
   }
 
   Future<String> _getAndroidSigningSha1() async {
@@ -139,47 +115,6 @@ class AuthService {
     } catch (_) {
       return '';
     }
-  }
-
-  Future<AuthSessionResult> _signInWithGoogleBrowser() async {
-    final startUrl = '${ApiConfig.baseUrl}/api/v1/auth/google/mobile-start';
-    final callbackUriStr = await _oauthChannel.invokeMethod<String>(
-      'startGoogleBrowserOAuth',
-      {'url': startUrl},
-    );
-    if (callbackUriStr == null || callbackUriStr.trim().isEmpty) {
-      throw const ApiException('Masuk dengan Google dibatalkan.');
-    }
-    final uri = Uri.parse(callbackUriStr);
-    final err = (uri.queryParameters['error'] ?? '').trim();
-    if (err.isNotEmpty) {
-      throw ApiException('Otorisasi Google gagal ($err). Silakan coba lagi.');
-    }
-    final accessToken = (uri.queryParameters['access_token'] ?? '').trim();
-    final refreshToken = (uri.queryParameters['refresh_token'] ?? '').trim();
-    if (accessToken.isEmpty || refreshToken.isEmpty) {
-      throw const ApiException('Sesi login Google tidak diterima dari server.');
-    }
-
-    final profResp = await _client
-        .get(
-          Uri.parse('${ApiConfig.baseUrl}/api/v1/profile'),
-          headers: {'Authorization': 'Bearer $accessToken'},
-        )
-        .timeout(ApiConfig.requestTimeout);
-    if (profResp.statusCode != 200) {
-      throw ApiException(
-        _extractError(profResp, 'Gagal memuat profil akun Google.'),
-        statusCode: profResp.statusCode,
-      );
-    }
-    return AuthSessionResult(
-      accessToken: accessToken,
-      refreshToken: refreshToken,
-      user: UserModel.fromJson(
-        jsonDecode(profResp.body) as Map<String, dynamic>,
-      ),
-    );
   }
 
   GoogleSignIn _getGoogleSignIn(String webClientId) {
@@ -319,10 +254,6 @@ class AuthService {
 
   Future<AuthSessionResult> signInWithGoogle() async {
     final cfg = await _fetchAuthConfig();
-    final runtimeSha1 = await _getAndroidSigningSha1();
-    if (await _shouldSkipNativeGooglePicker(cfg, runtimeSha1)) {
-      return await _signInWithGoogleBrowser();
-    }
     try {
       if (cfg.webClientId.isEmpty) {
         throw const ApiException(
@@ -330,9 +261,10 @@ class AuthService {
           'Silakan masuk menggunakan Email / Username & Kata Sandi.',
         );
       }
+      // Selalu gunakan Native Google Sign-In SDK (tidak mengalihkan ke browser eksternal)
       final account = await _getGoogleSignIn(cfg.webClientId).signIn();
       if (account == null) {
-        throw const ApiException('Masuk dengan Google dibatalkan.');
+        throw const AuthCancelledException('Masuk dengan Google dibatalkan.');
       }
       final auth = await account.authentication;
       final idToken = (auth.idToken ?? '').trim();
@@ -364,6 +296,8 @@ class AuthService {
       return AuthSessionResult.fromJson(
         jsonDecode(resp.body) as Map<String, dynamic>,
       );
+    } on AuthCancelledException {
+      rethrow;
     } on ApiException {
       rethrow;
     } on SocketException {
@@ -372,23 +306,52 @@ class AuthService {
       throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
     } on TimeoutException {
       throw const ApiException('Waktu koneksi habis. Coba lagi beberapa saat.');
+    } on PlatformException catch (pe) {
+      final combined = '${pe.code} ${pe.message ?? ''} ${pe.details ?? ''}';
+      if (pe.code == 'sign_in_canceled' ||
+          combined.contains('12501') ||
+          combined.toLowerCase().contains('cancel')) {
+        throw const AuthCancelledException('Masuk dengan Google dibatalkan.');
+      }
+      if (combined.contains('ApiException: 10') ||
+          combined.contains('sign_in_failed') ||
+          combined.contains('DEVELOPER_ERROR')) {
+        final runtimeSha1 = await _getAndroidSigningSha1();
+        final shaInfo = runtimeSha1.isNotEmpty
+            ? '\n\nPackage Name: $_androidPackageName\nSHA-1 APK: $runtimeSha1'
+            : '\n\nPackage Name: $_androidPackageName';
+        throw GoogleConfigMismatchException(
+          packageName: _androidPackageName,
+          sha1: runtimeSha1,
+          message:
+              'Login Google Native ditolak oleh Google Play Services (ApiException: 10). '
+              'Daftarkan SHA-1 APK ini ke Android OAuth Client di Google Cloud Console '
+              'dan pastikan email terdaftar sebagai Test User.$shaInfo',
+        );
+      }
+      if (combined.contains('network_error') || combined.contains('ApiException: 7')) {
+        throw const ApiException(
+          'Koneksi ke layanan Google terganggu. Periksa jaringan internet Anda dan coba lagi.',
+        );
+      }
+      throw ApiException('Masuk dengan Google gagal: ${pe.message ?? pe.code}');
     } catch (e) {
       final err = e.toString();
+      if (err.contains('12501') || err.toLowerCase().contains('sign_in_canceled')) {
+        throw const AuthCancelledException('Masuk dengan Google dibatalkan.');
+      }
       if (err.contains('ApiException: 10') || err.contains('sign_in_failed')) {
-        await _rememberFailedNativeSha1(runtimeSha1);
-        if (!kIsWeb && Platform.isAndroid && cfg.browserOAuthEnabled) {
-          try {
-            return await _signInWithGoogleBrowser();
-          } on ApiException {
-            rethrow;
-          } catch (browserErr) {
-            throw ApiException('Login Google gagal: $browserErr');
-          }
-        }
-        final shaNote = runtimeSha1.isNotEmpty ? ' (SHA-1 APK: $runtimeSha1)' : '';
-        throw ApiException(
-          'Konfigurasi OAuth Android belum cocok di Google Cloud Console$shaNote. '
-          'Pastikan email terdaftar di Test Users atau masuk dengan Email / Username.',
+        final runtimeSha1 = await _getAndroidSigningSha1();
+        final shaInfo = runtimeSha1.isNotEmpty
+            ? '\n\nPackage Name: $_androidPackageName\nSHA-1 APK: $runtimeSha1'
+            : '\n\nPackage Name: $_androidPackageName';
+        throw GoogleConfigMismatchException(
+          packageName: _androidPackageName,
+          sha1: runtimeSha1,
+          message:
+              'Login Google Native ditolak oleh Google Play Services (ApiException: 10). '
+              'Daftarkan SHA-1 APK ini ke Android OAuth Client di Google Cloud Console '
+              'dan pastikan email terdaftar sebagai Test User.$shaInfo',
         );
       }
       if (err.contains('network_error')) {

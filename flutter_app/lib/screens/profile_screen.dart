@@ -237,6 +237,155 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
     }
   }
 
+  void _showSetPasswordDialog(BuildContext context) {
+    final auth = context.read<AuthProvider>();
+    final hasPassword = auth.user?.hasPassword == true;
+    final currentCtrl = TextEditingController();
+    final newCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    bool submitting = false;
+    bool obscureNew = true;
+    String? dialogError;
+
+    showDialog<void>(
+      context: context,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              title: Text(hasPassword ? 'Ubah Kata Sandi' : 'Atur Kata Sandi Manual'),
+              content: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      hasPassword
+                          ? 'Masukkan kata sandi saat ini dan kata sandi baru (minimal 8 karakter).'
+                          : 'Buat kata sandi manual agar akun Google Anda juga bisa masuk menggunakan email dan kata sandi.',
+                      style: Theme.of(ctx).textTheme.bodySmall,
+                    ),
+                    if (dialogError != null) ...[
+                      const SizedBox(height: 10),
+                      Text(
+                        dialogError!,
+                        style: const TextStyle(
+                          color: AppColors.violation,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                    if (hasPassword) ...[
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: currentCtrl,
+                        obscureText: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Kata Sandi Saat Ini',
+                          prefixIcon: Icon(LucideIcons.lockKeyhole),
+                        ),
+                        validator: (v) =>
+                            (v ?? '').isEmpty ? 'Wajib diisi' : null,
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: newCtrl,
+                      obscureText: obscureNew,
+                      decoration: InputDecoration(
+                        labelText: 'Kata Sandi Baru',
+                        hintText: 'Minimal 8 karakter',
+                        prefixIcon: const Icon(LucideIcons.lock),
+                        suffixIcon: IconButton(
+                          onPressed: () =>
+                              setDialogState(() => obscureNew = !obscureNew),
+                          icon: Icon(
+                            obscureNew ? LucideIcons.eye : LucideIcons.eyeOff,
+                          ),
+                        ),
+                      ),
+                      validator: (v) => (v ?? '').length < 8
+                          ? 'Minimal 8 karakter'
+                          : null,
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: confirmCtrl,
+                      obscureText: obscureNew,
+                      decoration: const InputDecoration(
+                        labelText: 'Konfirmasi Kata Sandi',
+                        prefixIcon: Icon(LucideIcons.checkCheck),
+                      ),
+                      validator: (v) => v != newCtrl.text
+                          ? 'Konfirmasi kata sandi tidak cocok'
+                          : null,
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: submitting ? null : () => Navigator.of(ctx).pop(),
+                  child: const Text('Batal'),
+                ),
+                FilledButton(
+                  onPressed: submitting
+                      ? null
+                      : () async {
+                          if (!(formKey.currentState?.validate() ?? false)) return;
+                          setDialogState(() {
+                            submitting = true;
+                            dialogError = null;
+                          });
+                          final ok = await auth.setPassword(
+                            newPassword: newCtrl.text,
+                            currentPassword: hasPassword ? currentCtrl.text : null,
+                          );
+                          if (!ctx.mounted) return;
+                          if (ok) {
+                            Navigator.of(ctx).pop();
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    hasPassword
+                                        ? 'Kata sandi berhasil diperbarui.'
+                                        : 'Kata sandi manual berhasil diaktifkan. Anda sekarang bisa masuk dengan email & kata sandi.',
+                                  ),
+                                  backgroundColor: AppColors.compliant,
+                                  behavior: SnackBarBehavior.floating,
+                                ),
+                              );
+                            }
+                          } else {
+                            setDialogState(() {
+                              submitting = false;
+                              dialogError = auth.errorMessage ?? 'Gagal menyimpan kata sandi.';
+                            });
+                          }
+                        },
+                  child: submitting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text('Simpan'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   void _showAboutDialog(BuildContext context) {
     showDialog<void>(
       context: context,
@@ -350,7 +499,9 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
                           ),
                         if (user?.isGoogleLinked == true)
                           _HeroBadgeChip(
-                            label: 'Google Terhubung ✅',
+                            label: user?.hasPassword == true
+                                ? 'Google + Sandi ✅'
+                                : 'Google Terhubung ✅',
                             bgColor: Colors.white.withValues(alpha: 0.16),
                           ),
                         _HeroBadgeChip(
@@ -408,6 +559,29 @@ class _ProfileScreenState extends State<ProfileScreen> with WidgetsBindingObserv
                           ),
                         );
                       },
+                    ),
+                    const Divider(indent: 16, endIndent: 16),
+                    ListTile(
+                      minVerticalPadding: 14,
+                      leading: Icon(
+                        LucideIcons.keyRound,
+                        color: user?.hasPassword == true
+                            ? AppColors.compliant
+                            : AppColors.warning,
+                      ),
+                      title: Text(
+                        user?.hasPassword == true
+                            ? 'Ubah Kata Sandi'
+                            : 'Atur Kata Sandi Manual',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        user?.hasPassword == true
+                            ? 'Akun dapat masuk dengan kata sandi manual'
+                            : 'Aktifkan login manual untuk akun Google Anda',
+                      ),
+                      trailing: const Icon(LucideIcons.chevronRight),
+                      onTap: () => _showSetPasswordDialog(context),
                     ),
                     const Divider(indent: 16, endIndent: 16),
                     ListTile(

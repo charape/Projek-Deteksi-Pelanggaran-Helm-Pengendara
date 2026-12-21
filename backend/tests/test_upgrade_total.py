@@ -211,3 +211,192 @@ def test_google_access_token_and_mobile_start(tmp_path, monkeypatch):
     loc = start.headers["location"]
     assert "accounts.google.com/o/oauth2/v2/auth" in loc
     assert "penilangan.ilhams.my.id%2Fapi%2Fv1%2Fauth%2Fgoogle%2Fmobile-callback" in loc
+
+
+def test_forgot_password_rejects_unregistered_and_smtp_failures(tmp_path, monkeypatch):
+    """Modul 1: Tolak email tak terdaftar (404), SMTP kosong (503), SMTP gagal (502), dan sukses jujur (200)."""
+    from fastapi.testclient import TestClient
+
+    from app.config import settings
+    from app.database import get_latest_active_password_reset, init_db
+    from app.main import app
+    from app.routers import auth as auth_router
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "smtp_test.db"))
+    monkeypatch.setattr(auth_router, "enforce_rate_limit", lambda **kwargs: None)
+    init_db()
+
+    client = TestClient(app)
+
+    # 1. Email belum terdaftar -> 404 (tidak mengirim kode palsu)
+    missing = client.post("/api/v1/auth/forgot-password", json={"email": "belumada@gmail.com"})
+    assert missing.status_code == 404
+    assert get_latest_active_password_reset("belumada@gmail.com") is None
+
+    # Daftarkan akun uji
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={"name": "Uji SMTP", "email": "ujismtp@gmail.com", "password": "Password123!"},
+    )
+    assert reg.status_code == 201
+
+    # 2. SMTP belum dikonfigurasi -> 503 jujur, kode tidak tersisa menggantung
+    monkeypatch.setattr(
+        auth_router,
+        "send_reset_code_email",
+        lambda email, code: (False, "SMTP_HOST belum dikonfigurasi pada server."),
+    )
+    unconf = client.post("/api/v1/auth/forgot-password", json={"email": "ujismtp@gmail.com"})
+    assert unconf.status_code == 503
+    assert get_latest_active_password_reset("ujismtp@gmail.com") is None
+
+    # 3. SMTP gagal/ditolak -> 502 jujur, kode ditandai used
+    monkeypatch.setattr(
+        auth_router,
+        "send_reset_code_email",
+        lambda email, code: (False, "Autentikasi SMTP ditolak (535)."),
+    )
+    fail = client.post("/api/v1/auth/forgot-password", json={"email": "ujismtp@gmail.com"})
+    assert fail.status_code == 502
+    assert "535" in fail.json()["detail"]
+    assert get_latest_active_password_reset("ujismtp@gmail.com") is None
+
+    # 4. SMTP berhasil -> 200 OK & kode aktif tersimpan
+    captured = {}
+
+    def ok_send(email, code):
+        captured["email"] = email
+        captured["code"] = code
+        return True, ""
+
+    monkeypatch.setattr(auth_router, "send_reset_code_email", ok_send)
+    ok = client.post("/api/v1/auth/forgot-password", json={"email": "  UjiSMTP@Gmail.com "})
+    assert ok.status_code == 200
+    assert captured["email"] == "ujismtp@gmail.com"
+    assert len(captured["code"]) == 6
+    assert get_latest_active_password_reset("ujismtp@gmail.com") is not None
+
+
+def test_hybrid_google_and_manual_account_linking(tmp_path, monkeypatch):
+    """Modul 2: Akun Google bisa menetapkan kata sandi manual (via sesi aktif & reset email) ke 1 user_id tunggal."""
+    from fastapi.testclient import TestClient
+
+    from app.config import settings
+    from app.database import init_db
+    from app.main import app
+    from app.routers import auth as auth_router
+
+    monkeypatch.setattr(settings, "database_path", str(tmp_path / "hybrid_test.db"))
+    monkeypatch.setattr(auth_router, "enforce_rate_limit", lambda **kwargs: None)
+    init_db()
+
+    monkeypatch.setattr(
+        auth_router,
+        "verify_google_id_token",
+        lambda tok: {
+            "sub": "g-sub-hybrid-1",
+            "email": "gaeshelo160@gmail.com",
+            "name": "Helo Gaes",
+            "email_verified": True,
+        },
+    )
+
+    client = TestClient(app)
+    g1 = client.post("/api/v1/auth/google", json={"id_token": "dummy-google-token-1"})
+    assert g1.status_code == 200
+    user_id = g1.json()["user"]["id"]
+    token = g1.json()["access_token"]
+    assert g1.json()["user"]["has_password"] is False
+    assert g1.json()["user"]["auth_provider"] == "google"
+
+    # Login manual sebelum atur kata sandi -> 400 dengan panduan yang jelas
+    blocked = client.post(
+        "/api/v1/auth/login",
+        json={"email": "gaeshelo160@gmail.com", "password": "PasswordBaru123"},
+    )
+    assert blocked.status_code == 400
+    assert "Atur Kata Sandi" in blocked.json()["detail"]
+
+    # Tetapkan kata sandi manual melalui sesi Google aktif
+    linked = client.post(
+        "/api/v1/auth/set-password",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"new_password": "PasswordBaru123"},
+    )
+    assert linked.status_code == 200, linked.text
+    assert linked.json()["id"] == user_id
+    assert linked.json()["has_password"] is True
+    assert linked.json()["auth_provider"] == "google,local"
+
+    # Login manual sekarang BERHASIL ke user_id yang sama persis
+    manual_ok = client.post(
+        "/api/v1/auth/login",
+        json={"email": "gaeshelo160@gmail.com", "password": "PasswordBaru123"},
+    )
+    assert manual_ok.status_code == 200, manual_ok.text
+    assert manual_ok.json()["user"]["id"] == user_id
+    assert manual_ok.json()["user"]["has_password"] is True
+    assert manual_ok.json()["user"]["auth_provider"] == "google,local"
+
+    # Login ulang via Google tetap mengarah ke user_id yang sama & mempertahankan password_hash
+    g2 = client.post("/api/v1/auth/google", json={"id_token": "dummy-google-token-2"})
+    assert g2.status_code == 200
+    assert g2.json()["user"]["id"] == user_id
+    assert g2.json()["user"]["has_password"] is True
+    assert g2.json()["user"]["auth_provider"] == "google,local"
+
+    # Mengubah kata sandi via set-password mewajibkan current_password yang benar
+    bad_chg = client.post(
+        "/api/v1/auth/set-password",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"current_password": "SalahPassword", "new_password": "PasswordLain999"},
+    )
+    assert bad_chg.status_code == 401
+
+    good_chg = client.post(
+        "/api/v1/auth/set-password",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"current_password": "PasswordBaru123", "new_password": "PasswordLain999"},
+    )
+    assert good_chg.status_code == 200
+
+    # Juga verifikasi akun Google kedua via alur lupa kata sandi 6 karakter
+    monkeypatch.setattr(
+        auth_router,
+        "verify_google_id_token",
+        lambda tok: {
+            "sub": "g-sub-hybrid-2",
+            "email": "google_reset@gmail.com",
+            "name": "Google Reset",
+            "email_verified": True,
+        },
+    )
+    g3 = client.post("/api/v1/auth/google", json={"id_token": "dummy-google-token-3"})
+    assert g3.status_code == 200
+    g3_uid = g3.json()["user"]["id"]
+
+    sent = {}
+    monkeypatch.setattr(
+        auth_router,
+        "send_reset_code_email",
+        lambda email, code: (sent.update({"code": code}) or True, ""),
+    )
+    fp = client.post("/api/v1/auth/forgot-password", json={"email": "google_reset@gmail.com"})
+    assert fp.status_code == 200
+
+    rp = client.post(
+        "/api/v1/auth/reset-password",
+        json={
+            "email": "google_reset@gmail.com",
+            "code": sent["code"],
+            "new_password": "SandiAktif123",
+        },
+    )
+    assert rp.status_code == 200
+    login_g3 = client.post(
+        "/api/v1/auth/login",
+        json={"email": "google_reset@gmail.com", "password": "SandiAktif123"},
+    )
+    assert login_g3.status_code == 200
+    assert login_g3.json()["user"]["id"] == g3_uid
+    assert login_g3.json()["user"]["auth_provider"] == "google,local"

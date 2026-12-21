@@ -2,6 +2,7 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
@@ -48,7 +49,25 @@ class _LoginScreenState extends State<LoginScreen> {
         (_) => false,
       );
     } else if (auth.errorMessage != null) {
-      _showSnack(auth.errorMessage!, isError: true);
+      final msg = auth.errorMessage!;
+      if (msg.toLowerCase().contains('terhubung dengan google/apple') ||
+          msg.toLowerCase().contains('belum memiliki kata sandi')) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(msg),
+            backgroundColor: AppColors.violation,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 7),
+            action: SnackBarAction(
+              label: 'Atur Sandi',
+              textColor: Colors.white,
+              onPressed: () => _showForgotPasswordSheet(),
+            ),
+          ),
+        );
+      } else {
+        _showSnack(msg, isError: true);
+      }
     }
   }
 
@@ -61,6 +80,38 @@ class _LoginScreenState extends State<LoginScreen> {
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
         (_) => false,
+      );
+    } else if (auth.lastAuthCancelled) {
+      // Pengguna menutup dialog pilih akun Google secara normal: jangan tampilkan snackbar error
+      return;
+    } else if (auth.lastGoogleConfigError != null) {
+      final cfgErr = auth.lastGoogleConfigError!;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Konfigurasi Google Android'),
+          content: SelectableText(cfgErr.message),
+          actions: [
+            if (cfgErr.sha1.isNotEmpty)
+              TextButton(
+                onPressed: () async {
+                  await Clipboard.setData(ClipboardData(text: cfgErr.sha1));
+                  if (!ctx.mounted) return;
+                  ScaffoldMessenger.of(ctx).showSnackBar(
+                    const SnackBar(
+                      content: Text('SHA-1 APK berhasil disalin.'),
+                      behavior: SnackBarBehavior.floating,
+                    ),
+                  );
+                },
+                child: const Text('Salin SHA-1'),
+              ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Mengerti'),
+            ),
+          ],
+        ),
       );
     } else if (auth.errorMessage != null) {
       _showSnack(auth.errorMessage!, isError: true);
@@ -136,10 +187,12 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: 6),
                     Text(
                       step == 1
-                          ? 'Masukkan email akun Anda untuk menerima kode pengaturan ulang kata sandi.'
-                          : 'Masukkan kode reset 6 karakter yang dikirim ke email Anda beserta kata sandi baru (minimal 8 karakter).',
+                          ? 'Masukkan email akun terdaftar Anda (termasuk akun Google) untuk menerima kode 6 karakter.'
+                          : 'Masukkan kode reset 6 karakter dari Kotak Masuk / Spam email Anda beserta kata sandi baru (minimal 8 karakter). Berlaku 15 menit.',
                       style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
-                            color: AppColors.lightTextSecondary,
+                            color: Theme.of(ctx).brightness == Brightness.dark
+                                ? AppColors.darkTextSecondary
+                                : AppColors.lightTextSecondary,
                           ),
                     ),
                     if (infoMessage != null) ...[
@@ -278,6 +331,19 @@ class _LoginScreenState extends State<LoginScreen> {
                                     sheetError = null;
                                   }),
                           child: const Text('Sudah punya kode reset?'),
+                        ),
+                      )
+                    else
+                      Center(
+                        child: TextButton(
+                          onPressed: submitting
+                              ? null
+                              : () => setSheetState(() {
+                                    step = 1;
+                                    infoMessage = null;
+                                    sheetError = null;
+                                  }),
+                          child: const Text('Minta ulang kode / ganti email'),
                         ),
                       ),
                   ],

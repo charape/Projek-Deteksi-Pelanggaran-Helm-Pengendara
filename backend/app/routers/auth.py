@@ -20,6 +20,8 @@ from ..auth_utils import (
     get_current_user,
     hash_password,
     hash_reset_code,
+    is_smtp_configured,
+    merge_auth_provider,
     send_reset_code_email,
     verify_apple_identity_token,
     verify_google_access_token,
@@ -55,6 +57,7 @@ from ..schemas import (
     RefreshTokenRequest,
     RegisterRequest,
     ResetPasswordRequest,
+    SetPasswordRequest,
     TokenResponse,
     UserProfileResponse,
 )
@@ -79,6 +82,7 @@ def build_user_profile_response(user: Dict[str, Any]) -> UserProfileResponse:
         location=user.get("location", ""),
         avatar_url=user.get("avatar_url", ""),
         auth_provider=user.get("auth_provider", "email"),
+        has_password=bool((user.get("password_hash") or "").strip()),
         is_verified=bool(user.get("is_verified", 1)),
         telegram_linked=tg_link is not None,
         telegram_username=(tg_link or {}).get("telegram_username", ""),
@@ -114,6 +118,8 @@ def get_auth_config() -> Dict[str, Any]:
         "google_login_enabled": bool(primary_client_id),
         "google_browser_oauth_enabled": bool(primary_client_id and has_secret),
         "android_registered_sha1s": sha1s,
+        "smtp_configured": is_smtp_configured(),
+        "reset_code_expire_minutes": int(settings.reset_code_expire_minutes),
     }
 
 
@@ -185,7 +191,11 @@ def login(payload: LoginRequest, request: Request) -> TokenResponse:
     if not user.get("password_hash"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Akun ini terdaftar menggunakan Google/Apple. Silakan masuk dengan tombol tersebut.",
+            detail=(
+                "Akun ini terhubung dengan Google/Apple dan belum memiliki kata sandi manual. "
+                "Gunakan \"Lupa kata sandi?\" untuk mengaktifkan kata sandi atau masuk via Google "
+                "lalu buka Profil → Atur Kata Sandi."
+            ),
         )
 
     if not verify_password(payload.password, user.get("password_hash")):
@@ -276,8 +286,12 @@ def _upsert_google_user(id_info: Dict[str, Any]) -> Dict[str, Any]:
             updates["avatar_url"] = picture
         if not user.get("provider_sub") and sub:
             updates["provider_sub"] = sub
-        if user.get("auth_provider") == "email":
-            updates["auth_provider"] = "google"
+        existing_provider = str(user.get("auth_provider") or "").strip()
+        if (user.get("password_hash") or "").strip():
+            # Pertahankan login manual + Google pada user_id tunggal yang sama
+            updates["auth_provider"] = merge_auth_provider(existing_provider or "local", "google")
+        elif existing_provider != "google":
+            updates["auth_provider"] = merge_auth_provider(existing_provider, "google")
         user = update_user_profile(user["id"], **updates) or user
     else:
         user = create_user(
@@ -453,13 +467,50 @@ def login_with_apple(payload: AppleAuthRequest) -> TokenResponse:
     return _issue_tokens(user)
 
 
+@router.post("/set-password", response_model=UserProfileResponse)
+def set_or_change_password(
+    payload: SetPasswordRequest,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> UserProfileResponse:
+    """
+    Izinkan akun Google/Apple yang sedang login aktif untuk membuat kata sandi manual pertama
+    (account linking aman), atau mengubah kata sandi bagi akun yang sudah memiliki kata sandi.
+    """
+    existing_hash = (current_user.get("password_hash") or "").strip()
+    if existing_hash:
+        if not (payload.current_password or ""):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Kata sandi saat ini wajib diisi untuk mengubah kata sandi.",
+            )
+        if not verify_password(payload.current_password or "", existing_hash):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Kata sandi saat ini tidak sesuai.",
+            )
+
+    new_provider = merge_auth_provider(current_user.get("auth_provider") or "email", "local")
+    updated = update_user_profile(
+        current_user["id"],
+        password_hash=hash_password(payload.new_password),
+        auth_provider=new_provider,
+    )
+    assert updated is not None
+    logger.info(
+        "Kata sandi manual berhasil ditetapkan/diubah untuk user_id=%s (providers=%s)",
+        updated["id"],
+        updated.get("auth_provider"),
+    )
+    return build_user_profile_response(updated)
+
+
 @router.post("/forgot-password")
 def forgot_password(payload: ForgotPasswordRequest, request: Request) -> Dict[str, str]:
-    """Buat kode reset acak 6-8 karakter, simpan hash-nya, dan kirim via SMTP bila tersedia."""
+    """Validasi email terdaftar, buat kode reset 6 karakter aman, dan kirim via SMTP secara jujur."""
     enforce_rate_limit(
-        bucket="auth_forgot_reset",
+        bucket="auth_forgot",
         subject=client_ip_from_request(request),
-        limit=3,
+        limit=5,
         window_seconds=3600,
     )
 
@@ -471,30 +522,67 @@ def forgot_password(payload: ForgotPasswordRequest, request: Request) -> Dict[st
         )
 
     user = get_user_by_email(email)
-    if user:
-        code = "".join(secrets.choice(RESET_CODE_ALPHABET) for _ in range(6))
-        expires_at = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
-        create_password_reset(
-            email=email,
-            code_hash=hash_reset_code(code),
-            expires_at=expires_at,
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Alamat email belum terdaftar pada sistem CekHelm. Periksa kembali ejaan email atau daftar akun baru.",
         )
-        send_reset_code_email(email, code)
+
+    expire_minutes = max(5, int(settings.reset_code_expire_minutes or 15))
+    code = "".join(secrets.choice(RESET_CODE_ALPHABET) for _ in range(6))
+    expires_at = (datetime.now(timezone.utc) + timedelta(minutes=expire_minutes)).isoformat()
+    reset_id = create_password_reset(
+        email=email,
+        code_hash=hash_reset_code(code),
+        expires_at=expires_at,
+    )
+
+    try:
+        raw_res = send_reset_code_email(email, code)
+    except TypeError:
+        raw_res = send_reset_code_email(email, code, expire_minutes)
+
+    if isinstance(raw_res, tuple):
+        sent_ok, smtp_err = bool(raw_res[0]), str(raw_res[1] or "")
+    else:
+        sent_ok, smtp_err = bool(raw_res), ""
+
+    if not sent_ok:
+        mark_password_reset_used(reset_id)
+        if "belum dikonfigurasi" in smtp_err.lower():
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=(
+                    "Layanan pengiriman email reset kata sandi belum dikonfigurasi di server. "
+                    "Hubungi administrator untuk mengatur SMTP Gmail, atau masuk dengan Google "
+                    "lalu buka Profil → Atur Kata Sandi."
+                ),
+            )
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=(
+                "Gagal mengirim email kode reset ke alamat email Anda. "
+                f"{smtp_err or 'Periksa koneksi/kredensial SMTP server lalu coba lagi.'}"
+            ),
+        )
 
     return {
         "status": "ok",
-        "message": "Jika email terdaftar, kode pengaturan ulang kata sandi telah dikirim.",
+        "message": (
+            f"Kode reset 6 karakter telah dikirim ke {email}. "
+            f"Periksa Kotak Masuk atau folder Spam (berlaku {expire_minutes} menit)."
+        ),
     }
 
 
 @router.post("/reset-password")
 def reset_password(payload: ResetPasswordRequest, request: Request) -> Dict[str, str]:
-    """Verifikasi kode reset (maks 5 percobaan, kedaluwarsa 30 menit) dan perbarui kata sandi."""
+    """Verifikasi kode reset (single-use, maks 5 percobaan) dan aktifkan/perbarui kata sandi."""
     enforce_rate_limit(
-        bucket="auth_forgot_reset",
+        bucket="auth_reset",
         subject=client_ip_from_request(request),
-        limit=3,
-        window_seconds=3600,
+        limit=10,
+        window_seconds=900,
     )
 
     email = payload.email.strip().lower()
@@ -548,11 +636,16 @@ def reset_password(payload: ResetPasswordRequest, request: Request) -> Dict[str,
             detail="Akun tidak ditemukan.",
         )
 
-    update_user_profile(user["id"], password_hash=hash_password(payload.new_password))
+    new_provider = merge_auth_provider(user.get("auth_provider") or "email", "local")
+    update_user_profile(
+        user["id"],
+        password_hash=hash_password(payload.new_password),
+        auth_provider=new_provider,
+    )
     mark_password_reset_used(reset_row["id"])
     revoke_all_user_refresh_tokens(user["id"])
 
     return {
         "status": "ok",
-        "message": "Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru.",
+        "message": "Kata sandi berhasil diperbarui. Anda sekarang dapat masuk menggunakan email dan kata sandi baru.",
     }

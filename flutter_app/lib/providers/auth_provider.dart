@@ -14,7 +14,9 @@ class AuthProvider extends ChangeNotifier {
   String? _accessToken;
   bool _isLoading = false;
   bool _isInitialized = false;
+  bool _lastAuthCancelled = false;
   String? _errorMessage;
+  GoogleConfigMismatchException? _lastGoogleConfigError;
 
   AuthProvider({
     StorageService? storageService,
@@ -29,10 +31,14 @@ class AuthProvider extends ChangeNotifier {
   bool get isAuthenticated => _accessToken != null && _user != null;
   bool get isLoading => _isLoading;
   bool get isInitialized => _isInitialized;
+  bool get lastAuthCancelled => _lastAuthCancelled;
   String? get errorMessage => _errorMessage;
+  GoogleConfigMismatchException? get lastGoogleConfigError => _lastGoogleConfigError;
 
   void clearError() {
     _errorMessage = null;
+    _lastAuthCancelled = false;
+    _lastGoogleConfigError = null;
     notifyListeners();
   }
 
@@ -149,11 +155,21 @@ class AuthProvider extends ChangeNotifier {
   Future<bool> loginWithGoogle() async {
     _isLoading = true;
     _errorMessage = null;
+    _lastAuthCancelled = false;
+    _lastGoogleConfigError = null;
     notifyListeners();
     try {
       final session = await _authService.signInWithGoogle();
       await _applySession(session);
       return true;
+    } on AuthCancelledException {
+      _lastAuthCancelled = true;
+      _errorMessage = null;
+      return false;
+    } on GoogleConfigMismatchException catch (e) {
+      _lastGoogleConfigError = e;
+      _errorMessage = e.message;
+      return false;
     } catch (e) {
       _errorMessage = e.toString();
       return false;
@@ -194,6 +210,48 @@ class AuthProvider extends ChangeNotifier {
       code: code,
       newPassword: newPassword,
     );
+  }
+
+  Future<bool> setPassword({
+    required String newPassword,
+    String? currentPassword,
+  }) async {
+    final token = _accessToken;
+    if (token == null || token.isEmpty) return false;
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      UserModel updated;
+      try {
+        updated = await _profileService.setPassword(
+          token,
+          newPassword: newPassword,
+          currentPassword: currentPassword,
+        );
+      } on ApiException catch (e) {
+        if (e.statusCode == 401 && currentPassword == null) {
+          final newToken = await refreshAccessTokenOnce();
+          if (newToken == null) rethrow;
+          updated = await _profileService.setPassword(
+            newToken,
+            newPassword: newPassword,
+            currentPassword: currentPassword,
+          );
+        } else {
+          rethrow;
+        }
+      }
+      _user = updated;
+      await _storageService.saveCachedUser(updated);
+      return true;
+    } catch (e) {
+      _errorMessage = e.toString();
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
   }
 
   Future<String?> refreshAccessTokenOnce() async {

@@ -8,6 +8,7 @@ class UserModel {
   final String location;
   final String avatarUrl;
   final String authProvider;
+  final bool hasPassword;
   final bool isVerified;
   final bool telegramLinked;
   final String telegramUsername;
@@ -28,6 +29,7 @@ class UserModel {
     this.location = '',
     this.avatarUrl = '',
     this.authProvider = 'email',
+    this.hasPassword = false,
     this.isVerified = true,
     this.telegramLinked = false,
     this.telegramUsername = '',
@@ -39,8 +41,16 @@ class UserModel {
     this.violationCount = 0,
   });
 
-  bool get isGoogleLinked => authProvider.toLowerCase() == 'google';
-  bool get isAppleLinked => authProvider.toLowerCase() == 'apple';
+  bool get isGoogleLinked => authProvider
+      .toLowerCase()
+      .split(',')
+      .map((e) => e.trim())
+      .contains('google');
+  bool get isAppleLinked => authProvider
+      .toLowerCase()
+      .split(',')
+      .map((e) => e.trim())
+      .contains('apple');
 
   String get firstName {
     final trimmed = name.trim();
@@ -66,6 +76,7 @@ class UserModel {
       location: (json['location'] ?? '').toString(),
       avatarUrl: (json['avatar_url'] ?? '').toString(),
       authProvider: (json['auth_provider'] ?? 'email').toString(),
+      hasPassword: json['has_password'] == true || json['has_password'] == 1,
       isVerified: json['is_verified'] == true || json['is_verified'] == 1,
       telegramLinked: json['telegram_linked'] == true || json['telegram_linked'] == 1,
       telegramUsername: (json['telegram_username'] ?? '').toString(),
@@ -90,6 +101,7 @@ class UserModel {
         'location': location,
         'avatar_url': avatarUrl,
         'auth_provider': authProvider,
+        'has_password': hasPassword,
         'is_verified': isVerified,
         'telegram_linked': telegramLinked,
         'telegram_username': telegramUsername,
@@ -110,6 +122,7 @@ class UserModel {
     String? location,
     String? avatarUrl,
     String? authProvider,
+    bool? hasPassword,
     bool? isVerified,
     bool? telegramLinked,
     String? telegramUsername,
@@ -130,6 +143,7 @@ class UserModel {
       location: location ?? this.location,
       avatarUrl: avatarUrl ?? this.avatarUrl,
       authProvider: authProvider ?? this.authProvider,
+      hasPassword: hasPassword ?? this.hasPassword,
       isVerified: isVerified ?? this.isVerified,
       telegramLinked: telegramLinked ?? this.telegramLinked,
       telegramUsername: telegramUsername ?? this.telegramUsername,

@@ -173,6 +173,42 @@ class ProfileService {
     return details['code'] ?? '';
   }
 
+  Future<UserModel> setPassword(
+    String token, {
+    required String newPassword,
+    String? currentPassword,
+  }) async {
+    try {
+      final body = <String, dynamic>{
+        'new_password': newPassword,
+      };
+      if (currentPassword != null && currentPassword.isNotEmpty) {
+        body['current_password'] = currentPassword;
+      }
+      final resp = await _client
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/api/v1/auth/set-password'),
+            headers: _headers(token),
+            body: jsonEncode(body),
+          )
+          .timeout(ApiConfig.requestTimeout);
+
+      if (resp.statusCode != 200) {
+        throw ApiException(
+          _extractError(resp.body, 'Gagal menyimpan kata sandi.'),
+          statusCode: resp.statusCode,
+        );
+      }
+      return UserModel.fromJson(jsonDecode(resp.body) as Map<String, dynamic>);
+    } on SocketException {
+      throw const ApiException('Tidak dapat terhubung ke server.');
+    } on http.ClientException {
+      throw const ApiException('Tidak dapat terhubung ke server. Periksa koneksi jaringan Anda.');
+    } on TimeoutException {
+      throw const ApiException('Waktu koneksi habis.');
+    }
+  }
+
   Future<void> unlinkTelegram(String token) async {
     try {
       final resp = await _client

@@ -660,5 +660,102 @@ void main() {
       expect(capturedPassword, 'admin123');
       expect(auth.user?.role, 'Administrator');
     });
+
+    test('UserModel mengenali multi-provider google,local dan has_password', () {
+      final hybrid = UserModel.fromJson({
+        ..._sampleUserJson(),
+        'auth_provider': 'google,local',
+        'has_password': true,
+      });
+      expect(hybrid.isGoogleLinked, isTrue);
+      expect(hybrid.hasPassword, isTrue);
+
+      final googleOnly = UserModel.fromJson({
+        ..._sampleUserJson(),
+        'auth_provider': 'google',
+        'has_password': false,
+      });
+      expect(googleOnly.isGoogleLinked, isTrue);
+      expect(googleOnly.hasPassword, isFalse);
+    });
+
+    testWidgets('ProfileScreen menampilkan menu Atur Kata Sandi Manual untuk akun Google tanpa sandi',
+        (WidgetTester tester) async {
+      final googleUser = UserModel.fromJson({
+        ..._sampleUserJson(),
+        'auth_provider': 'google',
+        'has_password': false,
+      });
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AuthProvider>(
+              create: (_) => _FakeHistoryAuthProvider(user: googleUser),
+            ),
+            ChangeNotifierProvider<ThemeProvider>(
+              create: (_) => ThemeProvider(),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: const ProfileScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Atur Kata Sandi Manual'), findsOneWidget);
+      expect(find.text('Google Terhubung ✅'), findsOneWidget);
+    });
+
+    testWidgets('LoginScreen menawarkan tombol Atur Sandi bila akun Google belum punya kata sandi',
+        (WidgetTester tester) async {
+      final client = MockClient((req) async {
+        if (req.url.path == '/api/v1/auth/login') {
+          return http.Response(
+            jsonEncode({
+              'detail':
+                  'Akun ini terhubung dengan Google/Apple dan belum memiliki kata sandi manual.',
+            }),
+            400,
+          );
+        }
+        return http.Response('Not found', 404);
+      });
+
+      final auth = AuthProvider(
+        storageService: _InMemoryStorageService(),
+        authService: AuthService(client: client),
+        profileService: ProfileService(client: client),
+      );
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AuthProvider>.value(value: auth),
+            ChangeNotifierProvider<ThemeProvider>(
+              create: (_) => ThemeProvider(),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.lightTheme,
+            home: const LoginScreen(),
+          ),
+        ),
+      );
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Email atau Username'),
+        'gaeshelo160@gmail.com',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Kata Sandi'),
+        'begaganlimo',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Masuk'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Atur Sandi'), findsOneWidget);
+    });
   });
 }
