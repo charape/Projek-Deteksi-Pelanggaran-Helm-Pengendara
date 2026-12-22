@@ -1,7 +1,7 @@
 # Laporan Evaluasi Model YOLOv11 (`training/weights/best.pt`)
 
 - **Model**: `best.pt` (YOLOv11n)
-- **Resolusi Evaluasi (`imgsz`)**: `416`
+- **Resolusi Evaluasi (`imgsz`)**: `640`
 - **Dataset**: 124 gambar total (`86` train / `24` valid / `14` test)
 
 > **Catatan Penting Keterbatasan Dataset:**
@@ -13,11 +13,11 @@
 
 | Kelas | Precision | Recall | mAP@0.50 | mAP@0.50:0.95 |
 |---|---:|---:|---:|---:|
-| **Semua (Mean)** | 0.9705 | 0.8733 | 0.9526 | 0.7507 |
-| `rider` | 0.9794 | 0.9600 | 0.9971 | 0.8622 |
-| `with_helmet` | 1.0000 | 0.9133 | 0.9338 | 0.7372 |
-| `without_helmet` | 0.9024 | 0.9474 | 0.9876 | 0.7312 |
-| `number_plate` | 1.0000 | 0.6724 | 0.8920 | 0.6720 |
+| **Semua (Mean)** | 0.8468 | 0.8405 | 0.9456 | 0.6465 |
+| `rider` | 0.9373 | 0.9600 | 0.9971 | 0.6812 |
+| `with_helmet` | 0.7928 | 0.8843 | 0.9278 | 0.7008 |
+| `without_helmet` | 0.6854 | 0.9177 | 0.9442 | 0.5706 |
+| `number_plate` | 0.9718 | 0.6000 | 0.9132 | 0.6332 |
 
 ### Split `test`
 
@@ -25,8 +25,8 @@
 
 | Kelas | Precision | Recall | mAP@0.50 | mAP@0.50:0.95 |
 |---|---:|---:|---:|---:|
-| **Semua (Mean)** | 0.9173 | 0.8770 | 0.9249 | 0.7072 |
-| `rider` | 0.8745 | 0.8824 | 0.9236 | 0.8196 |
-| `with_helmet` | 0.8549 | 0.6560 | 0.7947 | 0.5701 |
-| `without_helmet` | 1.0000 | 0.9886 | 1.0000 | 0.8164 |
-| `number_plate` | 0.9401 | 0.9811 | 0.9814 | 0.6225 |
+| **Semua (Mean)** | 0.8682 | 0.7436 | 0.8625 | 0.5606 |
+| `rider` | 0.9041 | 0.8824 | 0.8832 | 0.6644 |
+| `with_helmet` | 0.7056 | 0.8004 | 0.8399 | 0.6085 |
+| `without_helmet` | 0.9619 | 0.6667 | 0.8568 | 0.3544 |
+| `number_plate` | 0.9013 | 0.6250 | 0.8703 | 0.6149 |

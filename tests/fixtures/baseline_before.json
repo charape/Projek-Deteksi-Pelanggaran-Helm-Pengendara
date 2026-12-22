@@ -1,0 +1,278 @@
+{
+  "bukti1.jpg": {
+    "model_source": "best.pt",
+    "using_fallback_model": false,
+    "inference_imgsz": 416,
+    "helmet_status": "without_helmet",
+    "rider_summary_count": 5,
+    "plate_numbers": [],
+    "label_counts": {
+      "rider": 3,
+      "with_helmet": 2,
+      "without_helmet": 1,
+      "number_plate": 2,
+      "spion": 5
+    },
+    "detections": [
+      {
+        "label": "rider",
+        "confidence": 0.9773,
+        "plate_text": null,
+        "bbox": {
+          "x1": 113.57,
+          "y1": 144.45,
+          "x2": 187.32,
+          "y2": 312.02
+        }
+      },
+      {
+        "label": "rider",
+        "confidence": 0.8376,
+        "plate_text": null,
+        "bbox": {
+          "x1": 229.98,
+          "y1": 110.84,
+          "x2": 371.17,
+          "y2": 319.0
+        }
+      },
+      {
+        "label": "rider",
+        "confidence": 0.4079,
+        "plate_text": null,
+        "bbox": {
+          "x1": 377.19,
+          "y1": 0.0,
+          "x2": 494.77,
+          "y2": 205.37
+        }
+      },
+      {
+        "label": "with_helmet",
+        "confidence": 0.6878,
+        "plate_text": null,
+        "bbox": {
+          "x1": 143.21,
+          "y1": 144.98,
+          "x2": 170.31,
+          "y2": 175.16
+        }
+      },
+      {
+        "label": "without_helmet",
+        "confidence": 0.5804,
+        "plate_text": null,
+        "bbox": {
+          "x1": 40.8,
+          "y1": 123.91,
+          "x2": 57.96,
+          "y2": 148.6
+        }
+      },
+      {
+        "label": "with_helmet",
+        "confidence": 0.4293,
+        "plate_text": null,
+        "bbox": {
+          "x1": 264.44,
+          "y1": 109.96,
+          "x2": 286.37,
+          "y2": 134.2
+        }
+      },
+      {
+        "label": "number_plate",
+        "confidence": 0.639,
+        "plate_text": null,
+        "bbox": {
+          "x1": 312.04,
+          "y1": 266.81,
+          "x2": 346.55,
+          "y2": 279.45
+        }
+      },
+      {
+        "label": "number_plate",
+        "confidence": 0.4604,
+        "plate_text": null,
+        "bbox": {
+          "x1": 136.35,
+          "y1": 217.29,
+          "x2": 167.31,
+          "y2": 226.32
+        }
+      },
+      {
+        "label": "spion",
+        "confidence": 0.783,
+        "plate_text": null,
+        "bbox": {
+          "x1": 351.0,
+          "y1": 170.0,
+          "x2": 363.0,
+          "y2": 190.0
+        }
+      },
+      {
+        "label": "spion",
+        "confidence": 0.7781,
+        "plate_text": null,
+        "bbox": {
+          "x1": 457.0,
+          "y1": 79.0,
+          "x2": 482.0,
+          "y2": 90.0
+        }
+      },
+      {
+        "label": "spion",
+        "confidence": 0.7684,
+        "plate_text": null,
+        "bbox": {
+          "x1": 383.0,
+          "y1": 57.0,
+          "x2": 393.0,
+          "y2": 69.0
+        }
+      },
+      {
+        "label": "spion",
+        "confidence": 0.7163,
+        "plate_text": null,
+        "bbox": {
+          "x1": 163.0,
+          "y1": 184.0,
+          "x2": 187.0,
+          "y2": 202.0
+        }
+      },
+      {
+        "label": "spion",
+        "confidence": 0.7106,
+        "plate_text": null,
+        "bbox": {
+          "x1": 226.0,
+          "y1": 167.0,
+          "x2": 259.0,
+          "y2": 205.0
+        }
+      }
+    ]
+  },
+  "bukti2.jpg": {
+    "model_source": "best.pt",
+    "using_fallback_model": false,
+    "inference_imgsz": 416,
+    "helmet_status": "without_helmet",
+    "rider_summary_count": 5,
+    "plate_numbers": [],
+    "label_counts": {
+      "rider": 3,
+      "without_helmet": 1,
+      "with_helmet": 1,
+      "number_plate": 1,
+      "spion": 3
+    },
+    "detections": [
+      {
+        "label": "rider",
+        "confidence": 0.6549,
+        "plate_text": null,
+        "bbox": {
+          "x1": 15.83,
+          "y1": 85.77,
+          "x2": 140.05,
+          "y2": 289.01
+        }
+      },
+      {
+        "label": "rider",
+        "confidence": 0.6302,
+        "plate_text": null,
+        "bbox": {
+          "x1": 157.03,
+          "y1": 0.0,
+          "x2": 412.26,
+          "y2": 331.74
+        }
+      },
+      {
+        "label": "rider",
+        "confidence": 0.52,
+        "plate_text": null,
+        "bbox": {
+          "x1": 428.95,
+          "y1": 0.0,
+          "x2": 638.59,
+          "y2": 294.04
+        }
+      },
+      {
+        "label": "without_helmet",
+        "confidence": 0.6695,
+        "plate_text": null,
+        "bbox": {
+          "x1": 280.28,
+          "y1": 88.62,
+          "x2": 313.21,
+          "y2": 130.38
+        }
+      },
+      {
+        "label": "with_helmet",
+        "confidence": 0.5755,
+        "plate_text": null,
+        "bbox": {
+          "x1": 52.99,
+          "y1": 88.05,
+          "x2": 89.7,
+          "y2": 110.0
+        }
+      },
+      {
+        "label": "number_plate",
+        "confidence": 0.3317,
+        "plate_text": null,
+        "bbox": {
+          "x1": 223.26,
+          "y1": 135.39,
+          "x2": 319.76,
+          "y2": 170.93
+        }
+      },
+      {
+        "label": "spion",
+        "confidence": 0.7713,
+        "plate_text": null,
+        "bbox": {
+          "x1": 606.0,
+          "y1": 116.0,
+          "x2": 617.0,
+          "y2": 135.0
+        }
+      },
+      {
+        "label": "spion",
+        "confidence": 0.7579,
+        "plate_text": null,
+        "bbox": {
+          "x1": 100.0,
+          "y1": 183.0,
+          "x2": 113.0,
+          "y2": 194.0
+        }
+      },
+      {
+        "label": "spion",
+        "confidence": 0.7394,
+        "plate_text": null,
+        "bbox": {
+          "x1": 215.0,
+          "y1": 173.0,
+          "x2": 235.0,
+          "y2": 196.0
+        }
+      }
+    ]
+  }
+}

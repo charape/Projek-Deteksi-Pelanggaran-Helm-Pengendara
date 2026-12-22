@@ -130,14 +130,63 @@ class PlateOCRService:
         return self._reader is not None
 
     @staticmethod
+    def _deskew_plate(gray: np.ndarray) -> np.ndarray:
+        """Luruskan kemiringan plat ringan (1–25 derajat) memakai minAreaRect pada kontur terbesar."""
+        h, w = gray.shape[:2]
+        if h < 16 or w < 32:
+            return gray
+        edges = cv2.Canny(gray, 50, 150)
+        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 3))
+        closed = cv2.morphologyEx(edges, cv2.MORPH_CLOSE, kernel)
+        contours, _ = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if contours:
+            largest = max(contours, key=cv2.contourArea)
+            if cv2.contourArea(largest) >= max(40.0, 0.02 * w * h):
+                rect = cv2.minAreaRect(largest)
+            else:
+                pts = np.column_stack(np.where(edges > 0))
+                if len(pts) < 40:
+                    return gray
+                rect = cv2.minAreaRect(pts[:, ::-1].astype(np.float32))
+        else:
+            pts = np.column_stack(np.where(edges > 0))
+            if len(pts) < 40:
+                return gray
+            rect = cv2.minAreaRect(pts[:, ::-1].astype(np.float32))
+        angle = rect[-1]
+        if angle < -45.0:
+            angle = 90.0 + angle
+        elif angle > 45.0:
+            angle = angle - 90.0
+        if not (1.0 <= abs(angle) <= 25.0):
+            return gray
+        center = (w / 2.0, h / 2.0)
+        mat = cv2.getRotationMatrix2D(center, angle, 1.0)
+        return cv2.warpAffine(
+            gray,
+            mat,
+            (w, h),
+            flags=cv2.INTER_CUBIC,
+            borderMode=cv2.BORDER_REPLICATE,
+        )
+
+    @staticmethod
     def preprocess(crop_bgr: np.ndarray) -> np.ndarray:
         gray = cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2GRAY)
         h, w = gray.shape[:2]
-        if w < 200:
-            scale = 200.0 / max(w, 1)
-            gray = cv2.resize(gray, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_CUBIC)
-        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
-        return clahe.apply(gray)
+        if w < 320 or h < 64:
+            scale = max(320.0 / max(w, 1), 64.0 / max(h, 1))
+            gray = cv2.resize(
+                gray,
+                (max(1, int(w * scale)), max(1, int(h * scale))),
+                interpolation=cv2.INTER_CUBIC,
+            )
+        gray = cv2.copyMakeBorder(gray, 6, 6, 6, 6, cv2.BORDER_REPLICATE)
+        gray = PlateOCRService._deskew_plate(gray)
+        clahe = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(8, 8))
+        enhanced = clahe.apply(gray)
+        blurred = cv2.GaussianBlur(enhanced, (0, 0), sigmaX=1.0)
+        return cv2.addWeighted(enhanced, 1.35, blurred, -0.35, 0)
 
     def read_plate_detailed(self, crop_bgr: np.ndarray) -> OCRPlateResult:
         """Baca teks plat nomor beserta confidence rata-rata dan status validasi TNKB."""

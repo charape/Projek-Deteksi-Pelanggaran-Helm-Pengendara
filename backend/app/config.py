@@ -28,11 +28,14 @@ class Settings(BaseSettings):
     fallback_model: str = "yolo11n.pt"
     confidence_threshold: float = 0.25
     rider_min_conf: float = 0.40
-    helmet_min_conf: float = 0.35
-    without_helmet_min_conf: float = 0.45
+    helmet_min_conf: float = 0.40
+    without_helmet_min_conf: float = 0.40
     plate_min_conf: float = 0.30
     head_conflict_iou: float = 0.30
     rider_dedup_iou: float = 0.50
+    enable_open_face_helmet_override: bool = False
+    enable_pedestrian_geometry_filter: bool = True
+    rider_max_aspect_ratio: float = 3.05
     max_file_size_mb: int = 10
     ocr_languages: str = "en"
     telegram_bot_username: str = "DeteksiPelanggaran_bot"
@@ -58,7 +61,7 @@ class Settings(BaseSettings):
     cors_allow_origins: str = ""
     detection_retention_days: int = 0
     max_concurrent_inferences: int = 2
-    inference_imgsz: int = 416
+    inference_imgsz: int = 640
 
     # SMTP untuk reset kata sandi
     reset_code_expire_minutes: int = 15
