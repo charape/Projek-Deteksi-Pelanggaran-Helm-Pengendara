@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-import 'core/theme/app_theme.dart';
 import 'providers/auth_provider.dart';
 import 'providers/detection_provider.dart';
+import 'providers/locale_provider.dart';
 import 'providers/theme_provider.dart';
 import 'screens/splash_screen.dart';
+import 'widgets/theme_transition_overlay.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -15,23 +16,46 @@ Future<void> main() async {
   ]);
 
   final themeProvider = ThemeProvider();
-  await themeProvider.loadTheme();
+  final localeProvider = LocaleProvider();
+  await Future.wait([
+    themeProvider.loadTheme(),
+    localeProvider.loadLocale(),
+  ]);
 
-  runApp(HelmetPlateApp(themeProvider: themeProvider));
+  runApp(
+    HelmetPlateApp(
+      themeProvider: themeProvider,
+      localeProvider: localeProvider,
+    ),
+  );
 }
 
-class HelmetPlateApp extends StatelessWidget {
+class HelmetPlateApp extends StatefulWidget {
   final ThemeProvider? themeProvider;
+  final LocaleProvider? localeProvider;
 
-  const HelmetPlateApp({super.key, this.themeProvider});
+  const HelmetPlateApp({
+    super.key,
+    this.themeProvider,
+    this.localeProvider,
+  });
+
+  @override
+  State<HelmetPlateApp> createState() => _HelmetPlateAppState();
+}
+
+class _HelmetPlateAppState extends State<HelmetPlateApp> {
+  late final ThemeProvider _themeProvider =
+      widget.themeProvider ?? ThemeProvider();
+  late final LocaleProvider _localeProvider =
+      widget.localeProvider ?? LocaleProvider();
 
   @override
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider<ThemeProvider>(
-          create: (_) => themeProvider ?? ThemeProvider(),
-        ),
+        ChangeNotifierProvider<ThemeProvider>.value(value: _themeProvider),
+        ChangeNotifierProvider<LocaleProvider>.value(value: _localeProvider),
         ChangeNotifierProvider<AuthProvider>(
           create: (_) => AuthProvider(),
         ),
@@ -39,17 +63,21 @@ class HelmetPlateApp extends StatelessWidget {
           create: (_) => DetectionProvider(),
         ),
       ],
-      child: Consumer<ThemeProvider>(
-        builder: (context, theme, _) {
-          return MaterialApp(
-            title: 'CekHelm',
-            debugShowCheckedModeBanner: false,
-            themeMode: theme.themeMode,
-            theme: AppTheme.lightTheme,
-            darkTheme: AppTheme.darkTheme,
-            home: const SplashScreen(),
-          );
-        },
+      child: ThemeTransitionScope(
+        themeProvider: _themeProvider,
+        child: Consumer2<ThemeProvider, LocaleProvider>(
+          builder: (context, theme, locale, _) {
+            return MaterialApp(
+              title: 'MotoCheck • CekHelm',
+              debugShowCheckedModeBanner: false,
+              themeMode: theme.themeMode,
+              themeAnimationDuration: Duration.zero,
+              theme: theme.lightThemeData,
+              darkTheme: theme.darkThemeData,
+              home: const SplashScreen(),
+            );
+          },
+        ),
       ),
     );
   }

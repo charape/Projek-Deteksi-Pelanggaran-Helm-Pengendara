@@ -12,6 +12,10 @@ class StorageService {
   static const String _keyRefreshToken = 'auth_refresh_token';
   static const String _keyUserCache = 'user_profile_cache';
   static const String _keyThemeMode = 'app_theme_mode';
+  static const String _keyThemePreset = 'app_theme_preset';
+  static const String _keyThemeTransition = 'app_theme_transition';
+  static const String _keyLocale = 'app_locale';
+  static const String _keyYoutubeDownloads = 'youtube_downloads_v1';
 
   final FlutterSecureStorage _secureStorage;
 
@@ -92,12 +96,55 @@ class StorageService {
 
   Future<void> saveThemeMode(ThemeMode mode) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyThemeMode, mode == ThemeMode.dark ? 'dark' : 'light');
+    await prefs.setString(
+      _keyThemeMode,
+      mode == ThemeMode.dark ? 'dark' : 'light',
+    );
   }
 
   Future<ThemeMode> getThemeMode() async {
     final prefs = await SharedPreferences.getInstance();
     final value = prefs.getString(_keyThemeMode);
     return value == 'dark' ? ThemeMode.dark : ThemeMode.light;
+  }
+
+  Future<void> saveThemePreset(String presetName) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyThemePreset, presetName);
+  }
+
+  Future<String?> getThemePreset() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_keyThemePreset);
+  }
+
+  Future<void> saveThemeTransitionStyle(String styleName) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyThemeTransition, styleName);
+  }
+
+  Future<String?> getThemeTransitionStyle() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_keyThemeTransition);
+  }
+
+  Future<void> saveLocaleCode(String code) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyLocale, code);
+  }
+
+  Future<String> getLocaleCode() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_keyLocale) ?? 'id';
+  }
+
+  Future<void> saveYoutubeDownloadsJson(String rawJson) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyYoutubeDownloads, rawJson);
+  }
+
+  Future<String?> getYoutubeDownloadsJson() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_keyYoutubeDownloads);
   }
 }

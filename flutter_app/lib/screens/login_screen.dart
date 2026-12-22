@@ -2,13 +2,14 @@ import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:flutter/services.dart'
+    show Clipboard, ClipboardData, SystemUiOverlayStyle;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../core/theme/app_theme.dart';
 import '../providers/auth_provider.dart';
-import '../widgets/helmet_icon.dart';
+import '../widgets/animated_rider_illustration.dart';
 import 'main_navigation_screen.dart';
 import 'register_screen.dart';
 
@@ -19,17 +20,79 @@ class LoginScreen extends StatefulWidget {
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> {
+class _LoginScreenState extends State<LoginScreen>
+    with SingleTickerProviderStateMixin {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  late final AnimationController _entryController;
+  late final Animation<double> _riderFade;
+  late final Animation<Offset> _riderSlide;
+  late final Animation<double> _formFade;
+
+  @override
+  void initState() {
+    super.initState();
+    _entryController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1350),
+    );
+    _riderFade = CurvedAnimation(
+      parent: _entryController,
+      curve: const Interval(0.22, 0.58, curve: Curves.easeOut),
+    );
+    _riderSlide = Tween<Offset>(
+      begin: const Offset(0.32, 0),
+      end: Offset.zero,
+    ).animate(
+      CurvedAnimation(
+        parent: _entryController,
+        curve: const Interval(0.24, 1.0, curve: Curves.easeOutQuart),
+      ),
+    );
+    _formFade = CurvedAnimation(
+      parent: _entryController,
+      curve: const Interval(0.08, 0.55, curve: Curves.easeOutCubic),
+    );
+    _entryController.forward();
+  }
 
   @override
   void dispose() {
+    _entryController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
+  }
+
+  void _goToDashboard() {
+    Navigator.of(context).pushAndRemoveUntil(
+      PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 520),
+        pageBuilder: (_, _, _) => const MainNavigationScreen(),
+        transitionsBuilder: (_, animation, _, child) {
+          final curved = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeInOutCubic,
+          );
+          return FadeTransition(
+            opacity: curved,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.035),
+                end: Offset.zero,
+              ).animate(curved),
+              child: ScaleTransition(
+                scale: Tween<double>(begin: 0.985, end: 1.0).animate(curved),
+                child: child,
+              ),
+            ),
+          );
+        },
+      ),
+      (_) => false,
+    );
   }
 
   Future<void> _handleEmailLogin() async {
@@ -44,10 +107,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (!mounted) return;
     if (ok) {
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
-        (_) => false,
-      );
+      _goToDashboard();
     } else if (auth.errorMessage != null) {
       final msg = auth.errorMessage!;
       if (msg.toLowerCase().contains('terhubung dengan google/apple') ||
@@ -77,10 +137,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final ok = await auth.loginWithGoogle();
     if (!mounted) return;
     if (ok) {
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
-        (_) => false,
-      );
+      _goToDashboard();
     } else if (auth.lastAuthCancelled) {
       // Pengguna menutup dialog pilih akun Google secara normal: jangan tampilkan snackbar error
       return;
@@ -124,17 +181,17 @@ class _LoginScreenState extends State<LoginScreen> {
     final ok = await auth.loginWithApple();
     if (!mounted) return;
     if (ok) {
-      Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const MainNavigationScreen()),
-        (_) => false,
-      );
+      _goToDashboard();
     } else if (auth.errorMessage != null) {
       _showSnack(auth.errorMessage!, isError: true);
     }
   }
 
   void _showForgotPasswordSheet() {
-    final resetEmailCtrl = TextEditingController(text: _emailController.text);
+    final initialText = _emailController.text.trim();
+    final resetEmailCtrl = TextEditingController(
+      text: initialText.contains('@') ? initialText : '',
+    );
     final codeCtrl = TextEditingController();
     final newPassCtrl = TextEditingController();
     final resetFormKey = GlobalKey<FormState>();
@@ -152,7 +209,7 @@ class _LoginScreenState extends State<LoginScreen> {
       builder: (sheetCtx) {
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
-            return Padding(
+            return SingleChildScrollView(
               padding: EdgeInsets.only(
                 left: 20,
                 right: 20,
@@ -340,6 +397,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               ? null
                               : () => setSheetState(() {
                                     step = 1;
+                                    codeCtrl.clear();
                                     infoMessage = null;
                                     sheetError = null;
                                   }),
@@ -372,40 +430,113 @@ class _LoginScreenState extends State<LoginScreen> {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final showAppleButton = !kIsWeb && Platform.isIOS;
+    final headerHeight = (MediaQuery.sizeOf(context).height * 0.30).clamp(190.0, 260.0);
+    final topPad = MediaQuery.paddingOf(context).top;
 
-    return Scaffold(
-      resizeToAvoidBottomInset: true,
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return SingleChildScrollView(
-              physics: AppTheme.platformScrollPhysics,
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: constraints.maxHeight - 40,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        resizeToAvoidBottomInset: true,
+        body: SingleChildScrollView(
+          physics: AppTheme.platformScrollPhysics,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Header Gradien Melengkung dengan Logo & Ilustrasi Pengendara Lottie
+              Container(
+                height: headerHeight + topPad,
+                padding: EdgeInsets.fromLTRB(22, topPad + 12, 12, 16),
+                decoration: BoxDecoration(
+                  gradient: isDark
+                      ? AppColors.heroDarkGradient
+                      : AppColors.heroLightGradient,
+                  borderRadius: const BorderRadius.vertical(
+                    bottom: Radius.circular(28),
+                  ),
                 ),
-                child: IntrinsicHeight(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const SizedBox(height: 18),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Container(
-                          width: 56,
-                          height: 56,
-                          decoration: BoxDecoration(
-                            color: isDark ? AppColors.primaryBlue : AppColors.navy,
-                            borderRadius: BorderRadius.circular(16),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      flex: 5,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.28),
+                                width: 1.2,
+                              ),
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(15),
+                              child: Image.asset(
+                                'assets/icons/motocheck_logo.png',
+                                width: 64,
+                                height: 64,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
                           ),
-                          child: const HelmetIcon(
-                            color: Colors.white,
-                            size: 30,
+                          const SizedBox(height: 10),
+                          ShaderMask(
+                            shaderCallback: (bounds) => const LinearGradient(
+                              colors: [
+                                Color(0xFFF8FAFC),
+                                Color(0xFFA7F3D0),
+                                Color(0xFF34D399),
+                              ],
+                            ).createShader(bounds),
+                            child: Text(
+                              'MotoCheck',
+                              style: theme.textTheme.headlineSmall?.copyWith(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.5,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'CekHelm • Traffic Safety',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: Colors.white.withValues(alpha: 0.84),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      flex: 6,
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: FadeTransition(
+                          opacity: _riderFade,
+                          child: SlideTransition(
+                            position: _riderSlide,
+                            child: const AnimatedRiderIllustration(
+                              width: 224,
+                              height: 168,
+                              onDarkGradient: true,
+                              idleCycles: 3,
+                            ),
                           ),
                         ),
                       ),
-                      const SizedBox(height: 20),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
+                child: FadeTransition(
+                  opacity: _formFade,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
                       Text(
                         'Masuk ke Akun',
                         style: theme.textTheme.headlineSmall?.copyWith(
@@ -422,7 +553,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               : AppColors.lightTextSecondary,
                         ),
                       ),
-                      const SizedBox(height: 28),
+                      const SizedBox(height: 24),
                       Form(
                         key: _formKey,
                         child: Column(
@@ -496,16 +627,23 @@ class _LoginScreenState extends State<LoginScreen> {
                             const SizedBox(height: 8),
                             FilledButton(
                               onPressed: auth.isLoading ? null : _handleEmailLogin,
-                              child: auth.isLoading
-                                  ? const SizedBox(
-                                      width: 22,
-                                      height: 22,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.4,
-                                        color: Colors.white,
+                              child: AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 200),
+                                child: auth.isLoading
+                                    ? const SizedBox(
+                                        key: ValueKey('loading'),
+                                        width: 22,
+                                        height: 22,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.4,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : const Text(
+                                        'Masuk',
+                                        key: ValueKey('label'),
                                       ),
-                                    )
-                                  : const Text('Masuk'),
+                              ),
                             ),
                           ],
                         ),
@@ -529,7 +667,6 @@ class _LoginScreenState extends State<LoginScreen> {
                         ],
                       ),
                       const SizedBox(height: 20),
-                      // Tombol Google putih bersih dengan ikon resmi bergaya G
                       SizedBox(
                         height: 52,
                         child: OutlinedButton(
@@ -542,12 +679,12 @@ class _LoginScreenState extends State<LoginScreen> {
                               borderRadius: BorderRadius.circular(12),
                             ),
                           ),
-                          child: Row(
+                          child: const Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              const _GoogleLogoMark(),
-                              const SizedBox(width: 12),
-                              const Text(
+                              _GoogleLogoMark(),
+                              SizedBox(width: 12),
+                              Text(
                                 'Masuk dengan Google',
                                 style: TextStyle(
                                   fontSize: 15,
@@ -576,7 +713,6 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ),
                       ],
-                      const Spacer(),
                       const SizedBox(height: 24),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -612,13 +748,12 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
                     ],
                   ),
                 ),
               ),
-            );
-          },
+            ],
+          ),
         ),
       ),
     );
@@ -650,23 +785,18 @@ class _GoogleLogoPainter extends CustomPainter {
       ..strokeWidth = stroke
       ..strokeCap = StrokeCap.butt;
 
-    // Merah (atas)
     paint.color = const Color(0xFFEA4335);
     canvas.drawArc(rect, -2.55, 1.85, false, paint);
 
-    // Kuning (kiri)
     paint.color = const Color(0xFFFBBC05);
     canvas.drawArc(rect, 2.55, 1.18, false, paint);
 
-    // Hijau (bawah)
     paint.color = const Color(0xFF34A853);
     canvas.drawArc(rect, 0.72, 1.83, false, paint);
 
-    // Biru (kanan)
     paint.color = const Color(0xFF4285F4);
     canvas.drawArc(rect, -0.15, 0.88, false, paint);
 
-    // Batang horizontal huruf G
     final barPaint = Paint()
       ..color = const Color(0xFF4285F4)
       ..strokeWidth = stroke
