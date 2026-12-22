@@ -15,6 +15,7 @@ import '../models/detection_model.dart';
 import '../providers/auth_provider.dart';
 import '../providers/detection_provider.dart';
 import '../widgets/bounding_box_painter.dart';
+import '../widgets/scanning_laser_overlay.dart';
 import '../widgets/tnkb_plate_card.dart';
 import 'live_camera_screen.dart';
 
@@ -564,6 +565,10 @@ class _DetectScreenState extends State<DetectScreen> {
             )
           else
             Image.memory(imageBytes, fit: BoxFit.contain),
+          if (isDetecting)
+            ScanningLaserOverlay(
+              laserColor: Theme.of(context).colorScheme.primary,
+            ),
           if (!isDetecting)
             Positioned(
               right: 10,
