@@ -23,10 +23,33 @@ class YoutubeService {
       'https://ilhams.my.id/api/v1/tools/youtube-downloader';
   static const String apiKey = 'ilhams';
   static const Duration timeout = Duration(seconds: 35);
+  static const int defaultMaxAttempts = 3;
+  static const Duration defaultRetryBaseDelay = Duration(milliseconds: 900);
+
+  /// Status HTTP sementara / Cloudflare yang layak di-retry otomatis.
+  static const Set<int> retryableStatusCodes = {
+    429,
+    500,
+    502,
+    503,
+    504,
+    520,
+    521,
+    522,
+    523,
+    524,
+  };
 
   final http.Client _client;
+  final int maxAttempts;
+  final Duration retryBaseDelay;
+  final Map<String, YoutubeExtractionResult> _extractionCache = {};
 
-  YoutubeService({http.Client? client}) : _client = client ?? http.Client();
+  YoutubeService({
+    http.Client? client,
+    this.maxAttempts = defaultMaxAttempts,
+    this.retryBaseDelay = defaultRetryBaseDelay,
+  }) : _client = client ?? http.Client();
 
   /// Deteksi otomatis apakah input berupa tautan YouTube (`youtube.com` / `youtu.be`).
   static bool isYoutubeUrl(String rawInput) {
@@ -49,111 +72,186 @@ class YoutubeService {
         'x-api-key': apiKey,
         'Content-Type': 'application/json',
         'Accept': 'application/json',
+        'Cache-Control': 'no-cache',
       };
 
-  Future<YoutubeQueryResponse> searchOrExtract(String rawInput) async {
+  static bool isRetryableStatus(int statusCode) =>
+      retryableStatusCodes.contains(statusCode);
+
+  String _cacheKey(String url) => url.trim().toLowerCase();
+
+  YoutubeExtractionResult? getCachedExtraction(String url) =>
+      _extractionCache[_cacheKey(url)];
+
+  void clearExtractionCache() => _extractionCache.clear();
+
+  Future<YoutubeQueryResponse> searchOrExtract(
+    String rawInput, {
+    void Function(int attempt, int maxAttempts)? onRetry,
+    bool bypassCache = false,
+  }) async {
     final trimmed = rawInput.trim();
     if (trimmed.isEmpty) {
       throw const YoutubeApiException('Masukkan kata kunci atau tautan YouTube.');
     }
 
     final isUrl = isYoutubeUrl(trimmed);
-    final payload = buildRequestPayload(trimmed);
-
-    http.Response response;
-    try {
-      response = await _client
-          .post(
-            Uri.parse(endpointUrl),
-            headers: _headers,
-            body: jsonEncode(payload),
-          )
-          .timeout(timeout);
-    } on TimeoutException {
-      throw const YoutubeApiException(
-        'Permintaan ke server YouTube melebihi batas waktu. Silakan coba lagi.',
-      );
-    } on http.ClientException {
-      throw const YoutubeApiException(
-        'Tidak dapat terhubung ke layanan YouTube Downloader. Periksa koneksi internet Anda.',
-      );
-    } catch (_) {
-      throw const YoutubeApiException(
-        'Terjadi gangguan jaringan saat mengakses layanan YouTube.',
-      );
-    }
-
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      final serverMsg = _extractErrorMessage(response.body);
-      throw YoutubeApiException(
-        serverMsg ??
-            'Layanan YouTube sementara tidak tersedia (HTTP ${response.statusCode}).',
-        statusCode: response.statusCode,
-      );
-    }
-
-    Map<String, dynamic> decoded;
-    try {
-      final raw = jsonDecode(response.body);
-      if (raw is! Map<String, dynamic>) {
-        throw const FormatException('Unexpected root JSON');
+    if (isUrl && !bypassCache) {
+      final cached = _extractionCache[_cacheKey(trimmed)];
+      if (cached != null && cached.formats.isNotEmpty) {
+        return YoutubeQueryResponse(
+          isDirectUrl: true,
+          results: [cached.video],
+          extraction: cached,
+        );
       }
-      decoded = raw;
-    } catch (_) {
-      throw const YoutubeApiException(
-        'Format respons dari layanan YouTube tidak dikenali.',
-      );
     }
 
-    final status = (decoded['status'] ?? '').toString().toLowerCase();
-    if (status == 'error' || status == 'failed') {
-      final err = (decoded['message'] ?? decoded['error'] ?? '').toString().trim();
-      throw YoutubeApiException(
-        err.isNotEmpty ? err : 'Gagal memproses permintaan YouTube.',
-        statusCode: response.statusCode,
-      );
-    }
+    final payload = buildRequestPayload(trimmed);
+    final totalAttempts = maxAttempts < 1 ? 1 : maxAttempts;
+    YoutubeApiException? lastError;
 
-    final data = decoded['data'];
-    final dataMap = data is Map<String, dynamic> ? data : decoded;
-
-    // 1. Cek apakah ada daftar hasil pencarian `results`
-    final rawResults = dataMap['results'] ?? decoded['results'];
-    final parsedResults = <YoutubeVideoItem>[];
-    if (rawResults is List) {
-      for (final item in rawResults) {
-        if (item is Map<String, dynamic>) {
-          parsedResults.add(YoutubeVideoItem.fromJson(item));
+    for (var attempt = 1; attempt <= totalAttempts; attempt++) {
+      if (attempt > 1) {
+        onRetry?.call(attempt, totalAttempts);
+        final delayMs = retryBaseDelay.inMilliseconds * (attempt - 1);
+        if (delayMs > 0) {
+          await Future<void>.delayed(Duration(milliseconds: delayMs));
         }
       }
+
+      http.Response response;
+      try {
+        response = await _client
+            .post(
+              Uri.parse(endpointUrl),
+              headers: _headers,
+              body: jsonEncode(payload),
+            )
+            .timeout(timeout);
+      } on TimeoutException {
+        lastError = const YoutubeApiException(
+          'Permintaan ke server YouTube melebihi batas waktu. Sistem sudah mencoba ulang — silakan ketuk Coba Lagi.',
+        );
+        continue;
+      } on http.ClientException {
+        lastError = const YoutubeApiException(
+          'Koneksi ke layanan YouTube sempat terputus. Periksa internet Anda lalu ketuk Coba Lagi.',
+        );
+        continue;
+      } catch (_) {
+        lastError = const YoutubeApiException(
+          'Terjadi gangguan jaringan saat mengakses layanan YouTube.',
+        );
+        continue;
+      }
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final friendly = _friendlyErrorMessage(
+          response.statusCode,
+          response.body,
+        );
+        lastError = YoutubeApiException(
+          friendly,
+          statusCode: response.statusCode,
+        );
+        if (isRetryableStatus(response.statusCode) && attempt < totalAttempts) {
+          continue;
+        }
+        throw lastError;
+      }
+
+      Map<String, dynamic> decoded;
+      try {
+        final raw = jsonDecode(response.body);
+        if (raw is! Map<String, dynamic>) {
+          throw const FormatException('Unexpected root JSON');
+        }
+        decoded = raw;
+      } catch (_) {
+        lastError = const YoutubeApiException(
+          'Respons server YouTube tidak valid sementara. Silakan ketuk Coba Lagi.',
+        );
+        if (attempt < totalAttempts) continue;
+        throw lastError;
+      }
+
+      final status = (decoded['status'] ?? '').toString().toLowerCase();
+      if (status == 'error' || status == 'failed') {
+        final rawErr =
+            (decoded['message'] ?? decoded['error'] ?? '').toString().trim();
+        final errText = _looksLikeCloudflareOrHtml(rawErr)
+            ? _friendlyErrorMessage(response.statusCode, rawErr)
+            : (rawErr.isNotEmpty
+                ? rawErr
+                : 'Gagal memproses permintaan YouTube.');
+        lastError = YoutubeApiException(
+          errText,
+          statusCode: response.statusCode,
+        );
+        if (_looksLikeCloudflareOrHtml(rawErr) && attempt < totalAttempts) {
+          continue;
+        }
+        throw lastError;
+      }
+
+      final data = decoded['data'];
+      final dataMap = data is Map<String, dynamic> ? data : decoded;
+
+      // 1. Cek apakah ada daftar hasil pencarian `results`
+      final rawResults = dataMap['results'] ?? decoded['results'];
+      final parsedResults = <YoutubeVideoItem>[];
+      if (rawResults is List) {
+        for (final item in rawResults) {
+          if (item is Map<String, dynamic>) {
+            parsedResults.add(YoutubeVideoItem.fromJson(item));
+          }
+        }
+      }
+
+      // 2. Cek apakah ada data ekstraksi link unduh langsung (MP3/MP4)
+      final extraction =
+          parseExtraction(dataMap, fallbackUrl: isUrl ? trimmed : '');
+
+      if (parsedResults.isEmpty && extraction != null) {
+        parsedResults.add(extraction.video);
+      }
+
+      if (isUrl && extraction != null && extraction.formats.isNotEmpty) {
+        _extractionCache[_cacheKey(trimmed)] = extraction;
+      }
+
+      return YoutubeQueryResponse(
+        isDirectUrl: isUrl,
+        results: parsedResults,
+        extraction: extraction,
+      );
     }
 
-    // 2. Cek apakah ada data ekstraksi link unduh langsung (MP3/MP4)
-    final extraction = parseExtraction(dataMap, fallbackUrl: isUrl ? trimmed : '');
-
-    if (parsedResults.isEmpty && extraction != null) {
-      parsedResults.add(extraction.video);
-    }
-
-    return YoutubeQueryResponse(
-      isDirectUrl: isUrl,
-      results: parsedResults,
-      extraction: extraction,
-    );
+    throw lastError ??
+        const YoutubeApiException(
+          'Layanan YouTube sementara tidak dapat diakses. Silakan ketuk Coba Lagi.',
+        );
   }
 
   Future<YoutubeExtractionResult> extractDownloadLinks(
-    YoutubeVideoItem video,
-  ) async {
+    YoutubeVideoItem video, {
+    void Function(int attempt, int maxAttempts)? onRetry,
+    bool forceRefresh = false,
+  }) async {
     final targetUrl = video.url.trim().isNotEmpty
         ? video.url.trim()
         : 'https://www.youtube.com/watch?v=${video.id}';
-    final res = await searchOrExtract(targetUrl);
+    final res = await searchOrExtract(
+      targetUrl,
+      onRetry: onRetry,
+      bypassCache: forceRefresh,
+    );
     if (res.extraction != null && res.extraction!.formats.isNotEmpty) {
       return res.extraction!;
     }
     throw const YoutubeApiException(
-      'Link unduhan MP3/MP4 tidak ditemukan dari respons server saat ini.',
+      'Link unduhan MP3/MP4 belum tersedia dari respons server saat ini. Ketuk Coba Lagi beberapa saat lagi.',
     );
   }
 
@@ -298,21 +396,47 @@ class YoutubeService {
       );
     }
 
-    final req = http.Request('GET', uri);
-    http.StreamedResponse streamed;
-    try {
-      streamed = await _client.send(req).timeout(const Duration(seconds: 45));
-    } on TimeoutException {
-      throw const YoutubeApiException('Unduhan melebihi batas waktu.');
-    } catch (_) {
-      throw const YoutubeApiException('Gagal memulai unduhan media.');
+    http.StreamedResponse? streamed;
+    YoutubeApiException? lastErr;
+    final dlAttempts = maxAttempts < 2 ? maxAttempts : 2;
+    for (var attempt = 1; attempt <= dlAttempts; attempt++) {
+      if (attempt > 1) {
+        final delayMs = retryBaseDelay.inMilliseconds;
+        if (delayMs > 0) {
+          await Future<void>.delayed(Duration(milliseconds: delayMs));
+        }
+      }
+      final req = http.Request('GET', uri);
+      try {
+        final res =
+            await _client.send(req).timeout(const Duration(seconds: 45));
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          streamed = res;
+          break;
+        }
+        lastErr = YoutubeApiException(
+          _friendlyErrorMessage(res.statusCode, ''),
+          statusCode: res.statusCode,
+        );
+        if (!isRetryableStatus(res.statusCode)) throw lastErr;
+      } on TimeoutException {
+        lastErr = const YoutubeApiException(
+          'Unduhan melebihi batas waktu. Silakan coba lagi.',
+        );
+      } on YoutubeApiException {
+        rethrow;
+      } catch (_) {
+        lastErr = const YoutubeApiException(
+          'Gagal memulai unduhan media. Periksa koneksi Anda.',
+        );
+      }
     }
 
-    if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
-      throw YoutubeApiException(
-        'Server media menolak unduhan (HTTP ${streamed.statusCode}).',
-        statusCode: streamed.statusCode,
-      );
+    if (streamed == null) {
+      throw lastErr ??
+          const YoutubeApiException(
+            'Server media sedang sibuk. Silakan coba unduh kembali.',
+          );
     }
 
     final baseDir = await getApplicationDocumentsDirectory();
@@ -366,6 +490,35 @@ class YoutubeService {
       fileSizeBytes: received,
       createdAt: DateTime.now(),
     );
+  }
+
+  static bool _looksLikeCloudflareOrHtml(String text) {
+    final lower = text.toLowerCase();
+    return lower.contains('cloudflare') ||
+        lower.contains('origin web server') ||
+        lower.contains('bad gateway') ||
+        lower.contains('error code: 5') ||
+        lower.contains('invalid or incomplete response') ||
+        lower.contains('misconfigured') ||
+        lower.contains('<!doctype') ||
+        lower.contains('<html');
+  }
+
+  static String _friendlyErrorMessage(int statusCode, String body) {
+    final extracted = _extractErrorMessage(body);
+    if (extracted != null && !_looksLikeCloudflareOrHtml(extracted)) {
+      return extracted;
+    }
+    if (statusCode == 429) {
+      return 'Server YouTube sedang membatasi permintaan sementara (HTTP 429). Tunggu beberapa detik lalu ketuk Coba Lagi.';
+    }
+    if (statusCode == 401 || statusCode == 403) {
+      return 'Akses layanan YouTube sementara ditolak server (HTTP $statusCode). Silakan coba beberapa saat lagi.';
+    }
+    if (isRetryableStatus(statusCode) || _looksLikeCloudflareOrHtml(body)) {
+      return 'Server YouTube sempat sibuk atau terblokir Cloudflare (HTTP $statusCode). Sistem sudah mencoba ulang otomatis — silakan ketuk Coba Lagi.';
+    }
+    return 'Layanan YouTube sementara tidak tersedia (HTTP $statusCode).';
   }
 
   static String? _extractErrorMessage(String body) {

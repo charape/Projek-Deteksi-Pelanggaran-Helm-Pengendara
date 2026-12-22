@@ -29,10 +29,12 @@ class YoutubeProvider extends ChangeNotifier {
   bool _isSearching = false;
   bool _isExtracting = false;
   bool _isPlaying = false;
+  bool _hasActiveStream = false;
   bool _isDownloading = false;
   double _downloadProgress = 0.0;
   String _downloadingLabel = '';
   String? _errorMessage;
+  String? _retryStatus;
   String? _playerStatusMessage;
   String _lastQuery = '';
 
@@ -54,10 +56,12 @@ class YoutubeProvider extends ChangeNotifier {
   bool get isSearching => _isSearching;
   bool get isExtracting => _isExtracting;
   bool get isPlaying => _isPlaying;
+  bool get hasActiveStream => _hasActiveStream;
   bool get isDownloading => _isDownloading;
   double get downloadProgress => _downloadProgress;
   String get downloadingLabel => _downloadingLabel;
   String? get errorMessage => _errorMessage;
+  String? get retryStatus => _retryStatus;
   String? get playerStatusMessage => _playerStatusMessage;
   String get lastQuery => _lastQuery;
   Duration get position => _position;
@@ -123,33 +127,47 @@ class YoutubeProvider extends ChangeNotifier {
     _lastQuery = trimmed;
     _isSearching = true;
     _errorMessage = null;
+    _retryStatus = null;
     notifyListeners();
 
     try {
-      final res = await _service.searchOrExtract(trimmed);
+      final res = await _service.searchOrExtract(
+        trimmed,
+        onRetry: (attempt, total) {
+          _retryStatus = 'Server sibuk, mencoba ulang otomatis ($attempt/$total)...';
+          notifyListeners();
+        },
+      );
       _results = res.results;
       if (res.extraction != null) {
         _currentExtraction = res.extraction;
         _currentTrack = res.extraction!.video;
       }
       _isSearching = false;
+      _retryStatus = null;
       notifyListeners();
       return res;
     } on YoutubeApiException catch (e) {
       _isSearching = false;
+      _retryStatus = null;
       _errorMessage = e.message;
       notifyListeners();
       return null;
     } catch (_) {
       _isSearching = false;
+      _retryStatus = null;
       _errorMessage = 'Gagal mengambil hasil YouTube.';
       notifyListeners();
       return null;
     }
   }
 
-  Future<YoutubeExtractionResult?> extractFormats(YoutubeVideoItem video) async {
-    if (_currentExtraction != null &&
+  Future<YoutubeExtractionResult?> extractFormats(
+    YoutubeVideoItem video, {
+    bool forceRefresh = false,
+  }) async {
+    if (!forceRefresh &&
+        _currentExtraction != null &&
         _currentExtraction!.video.url == video.url &&
         _currentExtraction!.formats.isNotEmpty) {
       return _currentExtraction;
@@ -157,22 +175,33 @@ class YoutubeProvider extends ChangeNotifier {
 
     _isExtracting = true;
     _errorMessage = null;
+    _retryStatus = null;
     notifyListeners();
 
     try {
-      final extracted = await _service.extractDownloadLinks(video);
+      final extracted = await _service.extractDownloadLinks(
+        video,
+        forceRefresh: forceRefresh,
+        onRetry: (attempt, total) {
+          _retryStatus = 'Server sempat terblokir, mencoba ulang ($attempt/$total)...';
+          notifyListeners();
+        },
+      );
       _currentExtraction = extracted;
       _isExtracting = false;
+      _retryStatus = null;
       notifyListeners();
       return extracted;
     } on YoutubeApiException catch (e) {
       _isExtracting = false;
+      _retryStatus = null;
       _errorMessage = e.message;
       notifyListeners();
       return null;
     } catch (_) {
       _isExtracting = false;
-      _errorMessage = 'Gagal mengekstrak link unduh MP3/MP4.';
+      _retryStatus = null;
+      _errorMessage = 'Gagal mengekstrak link unduh MP3/MP4. Silakan ketuk Coba Lagi.';
       notifyListeners();
       return null;
     }
@@ -181,6 +210,7 @@ class YoutubeProvider extends ChangeNotifier {
   Future<void> selectAndPlayTrack(
     YoutubeVideoItem video, {
     YoutubePlaybackMode? mode,
+    bool forceRefresh = false,
   }) async {
     if (mode != null) {
       _playbackMode = mode;
@@ -188,11 +218,13 @@ class YoutubeProvider extends ChangeNotifier {
     _currentTrack = video;
     _position = Duration.zero;
     _duration = Duration.zero;
+    _isPlaying = false;
+    _hasActiveStream = false;
     _playerStatusMessage = 'Menyiapkan stream audio...';
     notifyListeners();
 
-    // Coba ekstrak link audio langsung dari API agar pemutaran nyata berjalan.
-    final extracted = await extractFormats(video);
+    // Coba ekstrak link audio langsung (dengan auto-retry Cloudflare 502/520 di service).
+    final extracted = await extractFormats(video, forceRefresh: forceRefresh);
     final streamUrl = extracted?.audioUrl ?? extracted?.videoUrl;
 
     if (streamUrl != null && streamUrl.isNotEmpty) {
@@ -200,19 +232,23 @@ class YoutubeProvider extends ChangeNotifier {
       try {
         await _audioPlayer?.stop();
         await _audioPlayer?.play(UrlSource(streamUrl));
+        _hasActiveStream = true;
         _isPlaying = true;
         _playerStatusMessage = null;
         notifyListeners();
         return;
       } catch (_) {
+        _hasActiveStream = false;
+        _isPlaying = false;
         _playerStatusMessage =
-            'Stream siap, ketuk tombol Unduh untuk menyimpan file MP3/MP4.';
+            'Stream belum dapat diputar langsung. Ketuk Unduh MP3/MP4 untuk menyimpan file.';
       }
     } else {
-      // Tetap aktifkan mini-player dalam mode pratinjau agar pengguna bisa lanjutkan kontrol/ekstrak ulang.
-      _isPlaying = true;
+      // Jangan tampilkan status "Jeda" palsu jika stream belum siap; arahkan ke tombol Coba Lagi.
+      _hasActiveStream = false;
+      _isPlaying = false;
       _playerStatusMessage = _errorMessage ??
-          'Ekstraksi stream langsung belum merespons dari server; coba lagi atau buka di unduhan.';
+          'Server sempat sibuk saat menyiapkan stream. Ketuk Coba Lagi.';
     }
     notifyListeners();
   }
@@ -238,15 +274,22 @@ class YoutubeProvider extends ChangeNotifier {
       } else if (record.downloadUrl.isNotEmpty) {
         await _audioPlayer?.play(UrlSource(record.downloadUrl));
       }
+      _hasActiveStream = true;
       _isPlaying = true;
     } catch (_) {
-      _isPlaying = true;
+      _hasActiveStream = false;
+      _isPlaying = false;
+      _playerStatusMessage = 'Gagal memutar file. Coba ketuk ulang.';
     }
     notifyListeners();
   }
 
   Future<void> togglePlayPause() async {
     if (_currentTrack == null) return;
+    if (!_hasActiveStream) {
+      await selectAndPlayTrack(_currentTrack!, forceRefresh: true);
+      return;
+    }
     if (_isPlaying) {
       try {
         await _audioPlayer?.pause();
@@ -274,10 +317,12 @@ class YoutubeProvider extends ChangeNotifier {
       await _audioPlayer?.stop();
     } catch (_) {}
     _isPlaying = false;
+    _hasActiveStream = false;
     _currentTrack = null;
     _position = Duration.zero;
     _duration = Duration.zero;
     _playerStatusMessage = null;
+    _retryStatus = null;
     notifyListeners();
   }
 

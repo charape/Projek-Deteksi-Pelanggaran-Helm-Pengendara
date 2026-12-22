@@ -12,190 +12,264 @@ import '../providers/youtube_provider.dart';
 import '../widgets/brand_logos.dart';
 
 /// Dialog pemilihan format & kualitas MP3/MP4 memakai hasil ekstraksi API YouTube Downloader.
+/// Mendukung auto-retry saat Cloudflare/server sempat sibuk serta tombol Coba Lagi langsung di sheet.
 Future<void> showYoutubeDownloadDialog(
   BuildContext context,
   YoutubeVideoItem video,
 ) async {
   final yt = context.read<YoutubeProvider>();
-  final extractedFuture = yt.extractFormats(video);
+  Future<YoutubeExtractionResult?> extractedFuture = yt.extractFormats(video);
 
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     builder: (sheetCtx) {
-      return FutureBuilder<YoutubeExtractionResult?>(
-        future: extractedFuture,
-        builder: (ctx, snap) {
-          final theme = Theme.of(ctx);
-          final isDark = theme.brightness == Brightness.dark;
-          final loading = snap.connectionState == ConnectionState.waiting;
-          final extraction = snap.data;
-          final formats = extraction?.formats ?? const <YoutubeFormatOption>[];
+      return StatefulBuilder(
+        builder: (stCtx, setSheetState) {
+          return FutureBuilder<YoutubeExtractionResult?>(
+            future: extractedFuture,
+            builder: (ctx, snap) {
+              final ytLive = ctx.watch<YoutubeProvider>();
+              final theme = Theme.of(ctx);
+              final isDark = theme.brightness == Brightness.dark;
+              final loading = snap.connectionState == ConnectionState.waiting;
+              final extraction = snap.data;
+              final formats =
+                  extraction?.formats ?? const <YoutubeFormatOption>[];
 
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade400,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'Unduh Media (MP3 / MP4)',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  video.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: isDark
-                        ? AppColors.darkTextSecondary
-                        : AppColors.lightTextSecondary,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                if (loading)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 28),
-                    child: Column(
-                      children: [
-                        CircularProgressIndicator(),
-                        SizedBox(height: 12),
-                        Text('Mengekstrak link MP3 & MP4 dari server...'),
-                      ],
-                    ),
-                  )
-                else if (formats.isEmpty)
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(14),
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
                         decoration: BoxDecoration(
-                          color: AppColors.violation.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: AppColors.violation.withValues(alpha: 0.35),
-                          ),
-                        ),
-                        child: Text(
-                          yt.errorMessage ??
-                              'Server ekstraksi URL belum mengembalikan link unduh MP3/MP4 saat ini. Coba beberapa saat lagi.',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: AppColors.violation,
-                            fontWeight: FontWeight.w600,
-                          ),
+                          color: Colors.grey.shade400,
+                          borderRadius: BorderRadius.circular(2),
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      OutlinedButton.icon(
-                        onPressed: () async {
-                          await Clipboard.setData(ClipboardData(text: video.url));
-                          if (!ctx.mounted) return;
-                          Navigator.of(ctx).pop();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('URL video YouTube disalin.'),
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
-                        },
-                        icon: const Icon(LucideIcons.copy, size: 17),
-                        label: const Text('Salin URL Video'),
-                      ),
-                    ],
-                  )
-                else
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 340),
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      itemCount: formats.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (c, idx) {
-                        final opt = formats[idx];
-                        return Card(
-                          child: ListTile(
-                            leading: Container(
-                              width: 40,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                color: (opt.isAudio
-                                        ? AppColors.compliant
-                                        : theme.colorScheme.primary)
-                                    .withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Icon(
-                                opt.isAudio
-                                    ? LucideIcons.music2
-                                    : LucideIcons.film,
-                                color: opt.isAudio
-                                    ? AppColors.compliant
-                                    : theme.colorScheme.primary,
-                                size: 20,
-                              ),
-                            ),
-                            title: Text(
-                              opt.displayLabel,
-                              style: const TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                            subtitle: Text(
-                              opt.isAudio
-                                  ? 'Audio siap putar offline'
-                                  : 'Video MP4 kualitas pilihan',
-                            ),
-                            trailing: FilledButton(
-                              style: FilledButton.styleFrom(
-                                minimumSize: const Size(76, 38),
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 12),
-                              ),
-                              onPressed: () async {
-                                Navigator.of(ctx).pop();
-                                final saved = await yt.startDownload(
-                                  video: video,
-                                  option: opt,
-                                );
-                                if (!context.mounted) return;
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      saved != null
-                                          ? 'Berhasil mengunduh ${saved.title} (${saved.format.toUpperCase()})'
-                                          : (yt.errorMessage ??
-                                              'Gagal mengunduh media.'),
-                                    ),
-                                    backgroundColor: saved != null
-                                        ? AppColors.compliant
-                                        : AppColors.violation,
-                                    behavior: SnackBarBehavior.floating,
-                                  ),
-                                );
-                              },
-                              child: const Text('Unduh'),
-                            ),
-                          ),
-                        );
-                      },
                     ),
-                  ),
-              ],
-            ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Unduh Media (MP3 / MP4)',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      video.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: isDark
+                            ? AppColors.darkTextSecondary
+                            : AppColors.lightTextSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    if (loading)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 28),
+                        child: Column(
+                          children: [
+                            const CircularProgressIndicator(),
+                            const SizedBox(height: 12),
+                            Text(
+                              ytLive.retryStatus ??
+                                  'Mengekstrak link MP3 & MP4 dari server...',
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
+                      )
+                    else if (formats.isEmpty)
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: AppColors.violation.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color:
+                                    AppColors.violation.withValues(alpha: 0.35),
+                              ),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(
+                                  LucideIcons.cloudOff,
+                                  color: AppColors.violation,
+                                  size: 18,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    ytLive.errorMessage ??
+                                        'Server sempat sibuk atau terblokir sementara. Ketuk Coba Lagi untuk mengulang ekstraksi.',
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: AppColors.violation,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          FilledButton.icon(
+                            onPressed: () {
+                              setSheetState(() {
+                                extractedFuture = yt.extractFormats(
+                                  video,
+                                  forceRefresh: true,
+                                );
+                              });
+                            },
+                            icon: const Icon(LucideIcons.refreshCw, size: 17),
+                            label: const Text('Coba Lagi'),
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: () async {
+                                    await Clipboard.setData(
+                                      ClipboardData(text: video.url),
+                                    );
+                                    if (!ctx.mounted) return;
+                                    Navigator.of(ctx).pop();
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'URL video YouTube disalin.',
+                                        ),
+                                        behavior: SnackBarBehavior.floating,
+                                      ),
+                                    );
+                                  },
+                                  icon: const Icon(LucideIcons.copy, size: 16),
+                                  label: const Text(
+                                    'Salin URL',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  onPressed: () async {
+                                    await Share.share(
+                                      '${video.title}\n${video.url}',
+                                    );
+                                  },
+                                  icon: const Icon(
+                                    LucideIcons.share2,
+                                    size: 16,
+                                  ),
+                                  label: const Text(
+                                    'Bagikan',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      )
+                    else
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 340),
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: formats.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (c, idx) {
+                            final opt = formats[idx];
+                            return Card(
+                              child: ListTile(
+                                leading: Container(
+                                  width: 40,
+                                  height: 40,
+                                  decoration: BoxDecoration(
+                                    color: (opt.isAudio
+                                            ? AppColors.compliant
+                                            : theme.colorScheme.primary)
+                                        .withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Icon(
+                                    opt.isAudio
+                                        ? LucideIcons.music2
+                                        : LucideIcons.film,
+                                    color: opt.isAudio
+                                        ? AppColors.compliant
+                                        : theme.colorScheme.primary,
+                                    size: 20,
+                                  ),
+                                ),
+                                title: Text(
+                                  opt.displayLabel,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  opt.isAudio
+                                      ? 'Audio siap putar offline'
+                                      : 'Video MP4 kualitas pilihan',
+                                ),
+                                trailing: FilledButton(
+                                  style: FilledButton.styleFrom(
+                                    minimumSize: const Size(76, 38),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                    ),
+                                  ),
+                                  onPressed: () async {
+                                    Navigator.of(ctx).pop();
+                                    final saved = await yt.startDownload(
+                                      video: video,
+                                      option: opt,
+                                    );
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          saved != null
+                                              ? 'Berhasil mengunduh ${saved.title} (${saved.format.toUpperCase()})'
+                                              : (yt.errorMessage ??
+                                                  'Gagal mengunduh media.'),
+                                        ),
+                                        backgroundColor: saved != null
+                                            ? AppColors.compliant
+                                            : AppColors.violation,
+                                        behavior: SnackBarBehavior.floating,
+                                      ),
+                                    );
+                                  },
+                                  child: const Text('Unduh'),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            },
           );
         },
       );
@@ -817,7 +891,32 @@ class _ActivePlayerCard extends StatelessWidget {
                 ),
               ],
             ),
-          if (yt.playerStatusMessage != null) ...[
+          if (yt.retryStatus != null) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const SizedBox(
+                  width: 12,
+                  height: 12,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 1.8,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    yt.retryStatus!,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.92),
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ] else if (yt.playerStatusMessage != null) ...[
             const SizedBox(height: 8),
             Text(
               yt.playerStatusMessage!,
@@ -834,14 +933,26 @@ class _ActivePlayerCard extends StatelessWidget {
                 style: FilledButton.styleFrom(
                   backgroundColor: Colors.white,
                   foregroundColor: Colors.black87,
-                  minimumSize: const Size(100, 40),
+                  minimumSize: const Size(106, 40),
                 ),
-                onPressed: yt.togglePlayPause,
+                onPressed: yt.isExtracting ? null : yt.togglePlayPause,
                 icon: Icon(
-                  yt.isPlaying ? LucideIcons.pause : LucideIcons.play,
+                  yt.isExtracting
+                      ? LucideIcons.loader
+                      : (yt.hasActiveStream
+                          ? (yt.isPlaying
+                              ? LucideIcons.pause
+                              : LucideIcons.play)
+                          : LucideIcons.refreshCw),
                   size: 16,
                 ),
-                label: Text(yt.isPlaying ? 'Jeda' : 'Putar'),
+                label: Text(
+                  yt.isExtracting
+                      ? 'Memuat...'
+                      : (yt.hasActiveStream
+                          ? (yt.isPlaying ? 'Jeda' : 'Putar')
+                          : 'Coba Lagi'),
+                ),
               ),
               const SizedBox(width: 10),
               Expanded(

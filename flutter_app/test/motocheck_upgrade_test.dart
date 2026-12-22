@@ -254,14 +254,90 @@ void main() {
       final mockClient = MockClient(
         (_) async => http.Response('error code: 502', 502),
       );
-      final service = YoutubeService(client: mockClient);
+      final service = YoutubeService(
+        client: mockClient,
+        retryBaseDelay: Duration.zero,
+      );
 
       expect(
         () => service.searchOrExtract('https://www.youtube.com/watch?v=jNQXAC9IVRw'),
         throwsA(
-          isA<YoutubeApiException>().having((e) => e.statusCode, 'statusCode', 502),
+          isA<YoutubeApiException>()
+              .having((e) => e.statusCode, 'statusCode', 502)
+              .having((e) => e.message, 'message', contains('Coba Lagi')),
         ),
       );
+    });
+
+    test('retry otomatis berhasil saat percobaan pertama HTTP 502 lalu HTTP 200',
+        () async {
+      var calls = 0;
+      final retryEvents = <String>[];
+      final mockClient = MockClient((_) async {
+        calls++;
+        if (calls == 1) {
+          return http.Response(
+            'The origin web server returned an invalid or incomplete response to Cloudflare.',
+            520,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'status': 'success',
+            'data': {
+              'title': 'Fallback Sukses',
+              'channel': 'MotoCheck',
+              'mp3': 'https://cdn.example.com/ok.mp3',
+            },
+          }),
+          200,
+        );
+      });
+
+      final service = YoutubeService(
+        client: mockClient,
+        maxAttempts: 3,
+        retryBaseDelay: Duration.zero,
+      );
+
+      final res = await service.searchOrExtract(
+        'https://www.youtube.com/watch?v=fallback123',
+        onRetry: (attempt, total) => retryEvents.add('$attempt/$total'),
+      );
+
+      expect(calls, 2);
+      expect(retryEvents, ['2/3']);
+      expect(res.extraction, isNotNull);
+      expect(res.extraction!.audioUrl, 'https://cdn.example.com/ok.mp3');
+    });
+
+    test('pesan error Cloudflare 520 diterjemahkan ke Bahasa Indonesia yang ramah',
+        () async {
+      final mockClient = MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            'status': 'error',
+            'message':
+                'The origin web server returned an invalid or incomplete response to Cloudflare. This typically indicates the origin is overloaded or misconfigured.',
+          }),
+          520,
+        ),
+      );
+      final service = YoutubeService(
+        client: mockClient,
+        maxAttempts: 2,
+        retryBaseDelay: Duration.zero,
+      );
+
+      try {
+        await service.searchOrExtract('https://www.youtube.com/watch?v=cf520');
+        fail('Seharusnya melempar YoutubeApiException');
+      } on YoutubeApiException catch (e) {
+        expect(e.statusCode, 520);
+        expect(e.message.toLowerCase(), contains('cloudflare'));
+        expect(e.message, contains('Coba Lagi'));
+        expect(e.message, isNot(contains('origin web server returned')));
+      }
     });
   });
 
