@@ -310,18 +310,19 @@ void main() {
       // Pindah ke tab YouTube (tab ke-4)
       await tester.tap(find.text('YouTube').last);
       await tester.pumpAndSettle();
-      expect(find.text('YouTube Media & Unduh'), findsOneWidget);
+      expect(find.text('Musik YouTube'), findsOneWidget);
 
       // Pindah ke tab Profil (tab ke-5) dan cek 6 preset tema + 3 gaya animasi + bahasa
       await tester.tap(find.text('Profil').last);
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
-        find.text('Emerald Porcelain'),
+        find.text('Emerald'),
         220,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.text('Emerald Porcelain'), findsOneWidget);
-      expect(find.text('Tactical Polri Navy'), findsOneWidget);
+      expect(find.text('Emerald'), findsOneWidget);
+      expect(find.text('Tactical'), findsOneWidget);
+      expect(find.text('Ocean'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Silk Aurora'),
         220,
@@ -356,7 +357,10 @@ void main() {
       await tester.scrollUntilVisible(
         find.text('Bantuan & Tentang Aplikasi'),
         250,
+        scrollable: find.byType(Scrollable).first,
       );
+      await tester.ensureVisible(find.text('Bantuan & Tentang Aplikasi'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Bantuan & Tentang Aplikasi'));
       await tester.pumpAndSettle();
 

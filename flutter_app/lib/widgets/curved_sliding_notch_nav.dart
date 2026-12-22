@@ -1,24 +1,30 @@
 import 'package:flutter/material.dart';
 
+import '../core/theme/app_theme.dart';
+import 'brand_logos.dart';
+
 class CurvedNavTabItem {
   final IconData icon;
   final String label;
   final bool showPlayingDot;
+  final bool isYoutube;
 
   const CurvedNavTabItem({
     required this.icon,
     required this.label,
     this.showPlayingDot = false,
+    this.isYoutube = false,
   });
 }
 
-/// 5-Tab Curved Sliding Notch Bottom Navigation Bar (60fps, Cubic(0.34, 1.28, 0.64, 1.0)).
+/// 5-Tab Curved Sliding Notch Bottom Navigation Bar — 1:1 selaras template HTML CekHelm.
+/// Kurva geser elastis: Cubic(0.34, 1.28, 0.64, 1.0), FAB 48x48 + outer glow ring + ikon YouTube resmi.
 class CurvedSlidingNotchNavBar extends StatefulWidget {
   final int currentIndex;
   final List<CurvedNavTabItem> items;
   final ValueChanged<int> onTap;
+  final AppPresetPalette palette;
   final Color barColor;
-  final Color activeColor;
   final Color inactiveColor;
   final Color borderColor;
 
@@ -27,8 +33,8 @@ class CurvedSlidingNotchNavBar extends StatefulWidget {
     required this.currentIndex,
     required this.items,
     required this.onTap,
+    required this.palette,
     required this.barColor,
-    required this.activeColor,
     required this.inactiveColor,
     required this.borderColor,
   });
@@ -42,17 +48,15 @@ class _CurvedSlidingNotchNavBarState extends State<CurvedSlidingNotchNavBar>
     with SingleTickerProviderStateMixin {
   late final AnimationController _slideController;
   late Animation<double> _positionAnim;
-  double _currentPos = 0;
 
   @override
   void initState() {
     super.initState();
-    _currentPos = widget.currentIndex.toDouble();
     _slideController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 420),
     );
-    _positionAnim = AlwaysStoppedAnimation<double>(_currentPos);
+    _positionAnim = AlwaysStoppedAnimation<double>(widget.currentIndex.toDouble());
   }
 
   @override
@@ -68,7 +72,6 @@ class _CurvedSlidingNotchNavBarState extends State<CurvedSlidingNotchNavBar>
         ),
       );
       _slideController.forward(from: 0);
-      _currentPos = end;
     }
   }
 
@@ -80,10 +83,12 @@ class _CurvedSlidingNotchNavBarState extends State<CurvedSlidingNotchNavBar>
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final activeTextColor = Theme.of(context).colorScheme.onSurface;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
-    const barHeight = 66.0;
-    const fabSize = 50.0;
-    const totalHeight = barHeight + 22.0;
+    const barHeight = 64.0;
+    const fabSize = 48.0;
+    const totalHeight = barHeight + 20.0;
 
     return Container(
       color: Colors.transparent,
@@ -101,17 +106,39 @@ class _CurvedSlidingNotchNavBarState extends State<CurvedSlidingNotchNavBar>
                 return AnimatedBuilder(
                   animation: _slideController,
                   builder: (context, _) {
-                    final animPos = _positionAnim.value
-                        .clamp(0.0, (count - 1).toDouble());
+                    final animPos =
+                        _positionAnim.value.clamp(0.0, (count - 1).toDouble());
                     final notchCenterX = (animPos + 0.5) * slotWidth;
                     final fabLeft = (notchCenterX - fabSize / 2)
-                        .clamp(4.0, width - fabSize - 4.0);
+                        .clamp(6.0, width - fabSize - 6.0);
                     final activeItem = widget.items[widget.currentIndex];
+                    final isYtActive = activeItem.isYoutube;
+
+                    final fabGradient = isYtActive
+                        ? LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: isDark
+                                ? const [Color(0xFFFFFFFF), Color(0xFFF1F5F9)]
+                                : const [Color(0xFF18181B), Color(0xFF27272A)],
+                          )
+                        : widget.palette.navFabGradient(isDark);
+
+                    final ringColor = isYtActive
+                        ? const Color(0xFFEF4444).withValues(alpha: isDark ? 0.28 : 0.22)
+                        : (isDark
+                                ? widget.palette.accentDark
+                                : widget.palette.accentLight)
+                            .withValues(alpha: isDark ? 0.36 : 0.24);
+
+                    final fabIconColor = isDark
+                        ? widget.palette.navFabIconDark
+                        : Colors.white;
 
                     return Stack(
                       clipBehavior: Clip.none,
                       children: [
-                        // Latar belakang bar dengan lekukan notch melengkung
+                        // Bar latar belakang dengan lekukan notch melengkung
                         Positioned(
                           left: 0,
                           right: 0,
@@ -126,7 +153,7 @@ class _CurvedSlidingNotchNavBarState extends State<CurvedSlidingNotchNavBar>
                           ),
                         ),
 
-                        // FAB Melayang di atas lekukan notch
+                        // FAB 48x48 melayang di atas lekukan notch dengan outer halo ring
                         Positioned(
                           left: fabLeft,
                           top: 2,
@@ -135,35 +162,33 @@ class _CurvedSlidingNotchNavBarState extends State<CurvedSlidingNotchNavBar>
                             height: fabSize,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              color: widget.activeColor,
+                              gradient: fabGradient,
                               boxShadow: [
                                 BoxShadow(
-                                  color: widget.activeColor.withValues(alpha: 0.36),
-                                  blurRadius: 14,
-                                  offset: const Offset(0, 5),
+                                  color: ringColor,
+                                  blurRadius: 16,
+                                  offset: const Offset(0, 8),
+                                ),
+                                BoxShadow(
+                                  color: ringColor,
+                                  spreadRadius: 4,
+                                  blurRadius: 0,
                                 ),
                               ],
                             ),
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                Icon(
-                                  activeItem.icon,
-                                  color: Colors.white,
-                                  size: 22,
-                                ),
-                                if (activeItem.showPlayingDot)
-                                  Positioned(
-                                    right: 10,
-                                    top: 10,
-                                    child: _RedPlayingDot(),
-                                  ),
-                              ],
+                            child: Center(
+                              child: isYtActive
+                                  ? const YouTubeBrandLogo(size: 23)
+                                  : Icon(
+                                      activeItem.icon,
+                                      color: fabIconColor,
+                                      size: 21,
+                                    ),
                             ),
                           ),
                         ),
 
-                        // Baris tombol & label 5 tab
+                        // 5 tombol tab + label
                         Positioned(
                           left: 0,
                           right: 0,
@@ -188,16 +213,34 @@ class _CurvedSlidingNotchNavBarState extends State<CurvedSlidingNotchNavBar>
                                           child: Stack(
                                             clipBehavior: Clip.none,
                                             children: [
-                                              Icon(
-                                                widget.items[i].icon,
-                                                size: 21,
-                                                color: widget.inactiveColor,
-                                              ),
+                                              if (widget.items[i].isYoutube)
+                                                const Padding(
+                                                  padding: EdgeInsets.only(top: 2),
+                                                  child: YouTubeBrandLogo(size: 22),
+                                                )
+                                              else
+                                                Icon(
+                                                  widget.items[i].icon,
+                                                  size: 21,
+                                                  color: widget.inactiveColor,
+                                                ),
                                               if (widget.items[i].showPlayingDot)
-                                                const Positioned(
+                                                Positioned(
                                                   right: -4,
                                                   top: -3,
-                                                  child: _RedPlayingDot(),
+                                                  child: Container(
+                                                    width: 8,
+                                                    height: 8,
+                                                    decoration: BoxDecoration(
+                                                      color:
+                                                          const Color(0xFFEF4444),
+                                                      shape: BoxShape.circle,
+                                                      border: Border.all(
+                                                        color: widget.barColor,
+                                                        width: 1.5,
+                                                      ),
+                                                    ),
+                                                  ),
                                                 ),
                                             ],
                                           ),
@@ -212,13 +255,13 @@ class _CurvedSlidingNotchNavBarState extends State<CurvedSlidingNotchNavBar>
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
-                                              fontSize: 10.5,
+                                              fontSize: 10,
                                               fontWeight:
                                                   widget.currentIndex == i
                                                       ? FontWeight.w800
-                                                      : FontWeight.w500,
+                                                      : FontWeight.w700,
                                               color: widget.currentIndex == i
-                                                  ? widget.activeColor
+                                                  ? activeTextColor
                                                   : widget.inactiveColor,
                                             ),
                                           ),
@@ -246,23 +289,6 @@ class _CurvedSlidingNotchNavBarState extends State<CurvedSlidingNotchNavBar>
   }
 }
 
-class _RedPlayingDot extends StatelessWidget {
-  const _RedPlayingDot();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 9,
-      height: 9,
-      decoration: BoxDecoration(
-        color: const Color(0xFFEF4444),
-        shape: BoxShape.circle,
-        border: Border.all(color: Colors.white, width: 1.4),
-      ),
-    );
-  }
-}
-
 class _NotchedBarPainter extends CustomPainter {
   final double notchCenterX;
   final Color barColor;
@@ -278,27 +304,27 @@ class _NotchedBarPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
-    const notchRadius = 35.0;
-    const notchDepth = 30.0;
-    final cx = notchCenterX.clamp(notchRadius + 10.0, w - notchRadius - 10.0);
+    const notchRadius = 36.0;
+    const notchDepth = 32.0;
+    final cx = notchCenterX.clamp(notchRadius + 8.0, w - notchRadius - 8.0);
 
     final path = Path()
       ..moveTo(0, 0)
-      ..lineTo(cx - notchRadius - 14, 0)
+      ..lineTo(cx - notchRadius - 8, 0)
       ..cubicTo(
-        cx - notchRadius,
+        cx - notchRadius + 2,
         0,
-        cx - notchRadius * 0.68,
+        cx - notchRadius + 1,
         notchDepth,
         cx,
         notchDepth,
       )
       ..cubicTo(
-        cx + notchRadius * 0.68,
+        cx + notchRadius - 1,
         notchDepth,
-        cx + notchRadius,
+        cx + notchRadius - 2,
         0,
-        cx + notchRadius + 14,
+        cx + notchRadius + 8,
         0,
       )
       ..lineTo(w, 0)
@@ -306,40 +332,43 @@ class _NotchedBarPainter extends CustomPainter {
       ..lineTo(0, h)
       ..close();
 
-    // Bayangan halus di tepi atas bar
-    canvas.drawShadow(path, Colors.black.withValues(alpha: 0.16), 8, false);
+    canvas.drawShadow(path, Colors.black.withValues(alpha: 0.16), 10, false);
 
-    final fillPaint = Paint()
-      ..color = barColor
-      ..style = PaintingStyle.fill;
-    canvas.drawPath(path, fillPaint);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = barColor
+        ..style = PaintingStyle.fill,
+    );
 
     final borderPath = Path()
-      ..moveTo(0, 0.5)
-      ..lineTo(cx - notchRadius - 14, 0.5)
+      ..moveTo(0, 0.6)
+      ..lineTo(cx - notchRadius - 8, 0.6)
       ..cubicTo(
-        cx - notchRadius,
-        0.5,
-        cx - notchRadius * 0.68,
-        notchDepth + 0.5,
+        cx - notchRadius + 2,
+        0.6,
+        cx - notchRadius + 1,
+        notchDepth + 0.6,
         cx,
-        notchDepth + 0.5,
+        notchDepth + 0.6,
       )
       ..cubicTo(
-        cx + notchRadius * 0.68,
-        notchDepth + 0.5,
-        cx + notchRadius,
-        0.5,
-        cx + notchRadius + 14,
-        0.5,
+        cx + notchRadius - 1,
+        notchDepth + 0.6,
+        cx + notchRadius - 2,
+        0.6,
+        cx + notchRadius + 8,
+        0.6,
       )
-      ..lineTo(w, 0.5);
+      ..lineTo(w, 0.6);
 
-    final strokePaint = Paint()
-      ..color = borderColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0;
-    canvas.drawPath(borderPath, strokePaint);
+    canvas.drawPath(
+      borderPath,
+      Paint()
+        ..color = borderColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.1,
+    );
   }
 
   @override

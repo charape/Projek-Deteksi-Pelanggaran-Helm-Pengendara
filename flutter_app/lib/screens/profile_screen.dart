@@ -12,6 +12,7 @@ import '../providers/detection_provider.dart';
 import '../providers/locale_provider.dart';
 import '../providers/theme_provider.dart';
 import '../services/profile_service.dart';
+import '../widgets/brand_logos.dart';
 import '../widgets/user_avatar.dart';
 import 'edit_profile_screen.dart';
 import 'login_screen.dart';
@@ -59,9 +60,7 @@ class _ProfileScreenState extends State<ProfileScreen>
       final info = await PackageInfo.fromPlatform();
       if (!mounted || info.version.trim().isEmpty) return;
       setState(() => _appVersion = info.version.trim());
-    } catch (_) {
-      // Aman saat dijalankan di environment test tanpa platform channel.
-    }
+    } catch (_) {}
   }
 
   @override
@@ -234,7 +233,7 @@ class _ProfileScreenState extends State<ProfileScreen>
               2 => 'Cukup',
               3 => 'Kuat',
               4 => 'Sangat Kuat',
-              _ => 'Belum diisi',
+              _ => 'Min. 8',
             };
 
             return AlertDialog(
@@ -301,7 +300,6 @@ class _ProfileScreenState extends State<ProfileScreen>
                             : null,
                       ),
                       const SizedBox(height: 10),
-                      // Indikator Kekuatan Kata Sandi (4 segmen)
                       Row(
                         children: [
                           for (var i = 1; i <= 4; i++)
@@ -317,16 +315,16 @@ class _ProfileScreenState extends State<ProfileScreen>
                                 ),
                               ),
                             ),
+                          const SizedBox(width: 8),
+                          Text(
+                            strengthLabel,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: strength > 0 ? strengthColor : Colors.grey,
+                            ),
+                          ),
                         ],
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        'Kekuatan Sandi: $strengthLabel',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: strength > 0 ? strengthColor : Colors.grey,
-                        ),
                       ),
                       const SizedBox(height: 12),
                       TextFormField(
@@ -374,7 +372,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                                   content: Text(
                                     hasPassword
                                         ? 'Kata sandi berhasil diperbarui.'
-                                        : 'Kata sandi manual berhasil diaktifkan. Anda sekarang bisa masuk dengan email & kata sandi.',
+                                        : 'Kata sandi manual berhasil diaktifkan.',
                                   ),
                                   backgroundColor: AppColors.compliant,
                                   behavior: SnackBarBehavior.floating,
@@ -421,8 +419,8 @@ class _ProfileScreenState extends State<ProfileScreen>
               borderRadius: BorderRadius.circular(18),
               child: Image.asset(
                 'assets/icons/motocheck_logo.png',
-                width: 96,
-                height: 96,
+                width: 92,
+                height: 92,
                 fit: BoxFit.cover,
               ),
             ),
@@ -440,8 +438,24 @@ class _ProfileScreenState extends State<ProfileScreen>
             ),
             const SizedBox(height: 10),
             const Text(
-              'Aplikasi lapangan AI YOLOv11 terintegrasi dengan Bot Telegram @DeteksiPelanggaran_bot untuk pencatatan kepatuhan helm, plat nomor TNKB, boncengan, dan spion secara akurat.',
+              'Aplikasi lapangan AI YOLOv11 terintegrasi dengan Bot Telegram @DeteksiPelanggaran_bot untuk mendokumentasikan pemeriksaan pengendara secara cepat, akurat, dan rapi.',
               textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 14),
+            const Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                _AboutBrandChip(
+                  icon: TelegramBrandLogo(size: 14),
+                  label: 'Telegram Bot',
+                ),
+                _AboutBrandChip(
+                  icon: YouTubeBrandLogo(size: 16),
+                  label: 'Musik YouTube',
+                ),
+              ],
             ),
           ],
         ),
@@ -473,6 +487,9 @@ class _ProfileScreenState extends State<ProfileScreen>
     final palette = themeProvider.palette;
     final isTgLinked = user?.telegramLinked == true;
     final tgHandle = (user?.telegramUsername ?? '').trim();
+    final mutedBg = isDark
+        ? Colors.white.withValues(alpha: 0.065)
+        : palette.surfaceMutedLight;
 
     return Scaffold(
       appBar: AppBar(title: Text(strings.profileTitle)),
@@ -481,128 +498,159 @@ class _ProfileScreenState extends State<ProfileScreen>
           onRefresh: () => auth.refreshProfile(),
           child: ListView(
             physics: AppTheme.platformScrollPhysics,
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 120),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 118),
             children: [
-              // Kartu Header Profil Elegan mengikuti Preset Tema Aktif
-              TweenAnimationBuilder<double>(
-                tween: Tween(begin: 0, end: 1),
-                duration: const Duration(milliseconds: 420),
-                curve: Curves.easeOutCubic,
-                builder: (context, value, child) => Opacity(
-                  opacity: value,
-                  child: Transform.translate(
-                    offset: Offset(0, 12 * (1 - value)),
-                    child: child,
-                  ),
+              // 1. Hero Card Petugas (1:1 template HTML: radius 26 + orbs + Meta Verified)
+              Container(
+                decoration: BoxDecoration(
+                  gradient: isDark
+                      ? palette.heroDarkGradient
+                      : palette.heroLightGradient,
+                  borderRadius: BorderRadius.circular(26),
+                  boxShadow: [
+                    BoxShadow(
+                      color: palette.heroLightColors[1].withValues(alpha: 0.42),
+                      blurRadius: 28,
+                      offset: const Offset(0, 14),
+                    ),
+                  ],
                 ),
-                child: Container(
-                  decoration: BoxDecoration(
-                    gradient: isDark
-                        ? palette.heroDarkGradient
-                        : palette.heroLightGradient,
-                    borderRadius: BorderRadius.circular(22),
-                    boxShadow: [
-                      BoxShadow(
-                        color: palette.accentLight
-                            .withValues(alpha: isDark ? 0.3 : 0.2),
-                        blurRadius: 20,
-                        offset: const Offset(0, 8),
-                      ),
-                    ],
-                  ),
-                  padding: const EdgeInsets.all(22),
-                  child: Column(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(3),
+                clipBehavior: Clip.antiAlias,
+                child: Stack(
+                  children: [
+                    Positioned(
+                      top: -42,
+                      right: -42,
+                      child: Container(
+                        width: 136,
+                        height: 136,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.45),
-                            width: 2,
-                          ),
-                        ),
-                        child: UserAvatar(
-                          name: user?.name ?? 'Petugas',
-                          avatarUrl: user?.avatarUrl ?? '',
-                          radius: 40,
+                          color: Colors.white.withValues(alpha: 0.10),
                         ),
                       ),
-                      const SizedBox(height: 14),
-                      Text(
-                        user?.name ?? 'Petugas Lapangan',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w800,
+                    ),
+                    Positioned(
+                      bottom: -36,
+                      left: -36,
+                      child: Container(
+                        width: 108,
+                        height: 108,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.white.withValues(alpha: 0.06),
                         ),
-                        textAlign: TextAlign.center,
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${user?.role ?? 'Petugas Lapangan'} • ${user?.email ?? '-'}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: Colors.white.withValues(alpha: 0.82),
-                        ),
-                        textAlign: TextAlign.center,
-                      ),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        alignment: WrapAlignment.center,
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
                         children: [
-                          if ((user?.role ?? '').toLowerCase() ==
-                              'administrator')
-                            _HeroBadgeChip(
-                              label: 'Administrator',
-                              icon: LucideIcons.badgeCheck,
-                              iconColor: const Color(0xFF6EE7B7),
-                              bgColor:
-                                  palette.accentLight.withValues(alpha: 0.35),
+                          Container(
+                            padding: const EdgeInsets.all(3.5),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.white.withValues(alpha: 0.24),
                             ),
-                          if (user?.isGoogleLinked == true)
-                            _HeroBadgeChip(
-                              label: user?.hasPassword == true
-                                  ? 'Google + Sandi'
-                                  : 'Google Terhubung',
-                              icon: LucideIcons.badgeCheck,
-                              iconColor: const Color(0xFF6EE7B7),
-                              bgColor: Colors.white.withValues(alpha: 0.16),
+                            child: UserAvatar(
+                              name: user?.name ?? 'Petugas',
+                              avatarUrl: user?.avatarUrl ?? '',
+                              radius: 38,
                             ),
-                          _HeroBadgeChip(
-                            label: isTgLinked
-                                ? (tgHandle.isNotEmpty
-                                    ? 'Telegram Terverifikasi • @$tgHandle'
-                                    : 'Telegram Terverifikasi')
-                                : 'Telegram Belum Tertaut',
-                            icon: isTgLinked ? LucideIcons.badgeCheck : null,
-                            iconColor:
-                                isTgLinked ? const Color(0xFF6EE7B7) : null,
-                            bgColor: isTgLinked
-                                ? AppColors.compliant.withValues(alpha: 0.28)
-                                : Colors.white.withValues(alpha: 0.14),
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  user?.name ?? 'Petugas Lapangan',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                    color: Colors.white,
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              const MetaVerifiedBadge(size: 17),
+                            ],
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            '${user?.role ?? 'Petugas Lapangan'} • ${user?.email ?? '-'}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: Colors.white.withValues(alpha: 0.85),
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 14),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            alignment: WrapAlignment.center,
+                            children: [
+                              if ((user?.role ?? '').toLowerCase() ==
+                                  'administrator')
+                                const _HeroBadgeChip(
+                                  label: 'Administrator',
+                                  trailing: MetaVerifiedBadge(size: 13),
+                                ),
+                              if (user?.isGoogleLinked == true)
+                                _HeroBadgeChip(
+                                  label: user?.hasPassword == true
+                                      ? 'Google + Sandi'
+                                      : 'Google Terhubung',
+                                  trailing: const Icon(
+                                    LucideIcons.badgeCheck,
+                                    size: 14,
+                                    color: Color(0xFF6EE7B7),
+                                  ),
+                                ),
+                              _HeroBadgeChip(
+                                leading: const TelegramBrandLogo(size: 14),
+                                label: isTgLinked
+                                    ? (tgHandle.isNotEmpty
+                                        ? 'Telegram Terverifikasi • @$tgHandle'
+                                        : 'Telegram Terverifikasi')
+                                    : 'Telegram Belum Tertaut',
+                                trailing: isTgLinked
+                                    ? const Icon(
+                                        LucideIcons.badgeCheck,
+                                        size: 14,
+                                        color: Color(0xFF6EE7B7),
+                                      )
+                                    : null,
+                              ),
+                            ],
                           ),
                         ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 14),
 
-              // Menu Akun
+              // 2. Menu Group 1 (Lihat Profil, Ubah Profil, Ubah Kata Sandi, Hubungkan Telegram)
               Card(
                 child: Column(
                   children: [
-                    ListTile(
-                      minVerticalPadding: 14,
-                      leading: const Icon(LucideIcons.idCard),
-                      title: Text(
-                        strings.viewProfile,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
+                    _ProfileMenuRow(
+                      iconBox: _IconBadge(
+                        bg: mutedBg,
+                        child: Icon(
+                          LucideIcons.idCard,
+                          size: 18,
+                          color: theme.colorScheme.onSurface,
+                        ),
                       ),
-                      subtitle: const Text('Identitas petugas dan ringkasan tugas'),
-                      trailing: const Icon(LucideIcons.chevronRight),
+                      title: strings.viewProfile,
+                      subtitle: strings.isEn
+                          ? 'Officer identity & inspection summary'
+                          : 'Identitas petugas dan ringkasan tugas',
                       onTap: () {
                         Navigator.of(context).push(
                           MaterialPageRoute(
@@ -612,16 +660,19 @@ class _ProfileScreenState extends State<ProfileScreen>
                       },
                     ),
                     const Divider(indent: 16, endIndent: 16),
-                    ListTile(
-                      minVerticalPadding: 14,
-                      leading: const Icon(LucideIcons.pencil),
-                      title: Text(
-                        strings.editProfile,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
+                    _ProfileMenuRow(
+                      iconBox: _IconBadge(
+                        bg: mutedBg,
+                        child: Icon(
+                          LucideIcons.pencil,
+                          size: 17,
+                          color: theme.colorScheme.onSurface,
+                        ),
                       ),
-                      subtitle:
-                          const Text('Ganti foto profil dan perbarui data diri'),
-                      trailing: const Icon(LucideIcons.chevronRight),
+                      title: strings.editProfile,
+                      subtitle: strings.isEn
+                          ? 'Change photo and update details'
+                          : 'Ganti foto profil dan perbarui data diri',
                       onTap: () {
                         Navigator.of(context).push(
                           MaterialPageRoute(
@@ -631,72 +682,49 @@ class _ProfileScreenState extends State<ProfileScreen>
                       },
                     ),
                     const Divider(indent: 16, endIndent: 16),
-                    ListTile(
-                      minVerticalPadding: 14,
-                      leading: Icon(
-                        LucideIcons.keyRound,
-                        color: user?.hasPassword == true
-                            ? AppColors.compliant
-                            : AppColors.warning,
+                    _ProfileMenuRow(
+                      iconBox: _IconBadge(
+                        bg: theme.colorScheme.primary.withValues(alpha: 0.14),
+                        child: Icon(
+                          LucideIcons.keyRound,
+                          size: 17,
+                          color: theme.colorScheme.primary,
+                        ),
                       ),
-                      title: Text(
-                        user?.hasPassword == true
-                            ? strings.changePassword
-                            : strings.setManualPassword,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      subtitle: Text(
-                        user?.hasPassword == true
-                            ? 'Akun dapat masuk dengan kata sandi manual'
-                            : 'Aktifkan login manual untuk akun Google Anda',
-                      ),
-                      trailing: const Icon(LucideIcons.chevronRight),
+                      title: user?.hasPassword == true
+                          ? strings.changePassword
+                          : strings.setManualPassword,
+                      subtitle: user?.hasPassword == true
+                          ? (strings.isEn
+                              ? 'Sign in manually with a password'
+                              : 'Akun dapat masuk dengan kata sandi manual')
+                          : 'Aktifkan login manual untuk akun Google Anda',
                       onTap: () => _showSetPasswordDialog(context),
                     ),
                     const Divider(indent: 16, endIndent: 16),
-                    ListTile(
-                      minVerticalPadding: 14,
-                      leading: Icon(
-                        LucideIcons.send,
-                        color: isTgLinked ? AppColors.compliant : null,
+                    _ProfileMenuRow(
+                      iconBox: _IconBadge(
+                        bg: const Color(0xFF229ED9).withValues(alpha: 0.14),
+                        child: const TelegramBrandLogo(size: 22),
                       ),
-                      title: Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              isTgLinked
-                                  ? 'Telegram Terverifikasi'
-                                  : 'Hubungkan Telegram',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                          if (isTgLinked) ...[
-                            const SizedBox(width: 6),
-                            const Icon(
-                              LucideIcons.badgeCheck,
-                              size: 16,
-                              color: AppColors.compliant,
-                            ),
-                          ],
-                        ],
-                      ),
-                      subtitle: Text(
-                        isTgLinked
-                            ? (tgHandle.isNotEmpty
-                                ? 'Terhubung dengan @$tgHandle • Ketuk untuk kelola'
-                                : 'Akun terhubung & sinkron dengan bot • Ketuk untuk putuskan')
-                            : 'Tautkan 1-klik atau kode 6 digit untuk @DeteksiPelanggaran_bot',
-                      ),
+                      title: isTgLinked
+                          ? 'Telegram Terverifikasi'
+                          : (strings.isEn
+                              ? 'Connect Telegram'
+                              : 'Hubungkan Telegram'),
+                      subtitle: isTgLinked
+                          ? (tgHandle.isNotEmpty
+                              ? 'Terhubung dengan @$tgHandle • Ketuk untuk kelola'
+                              : 'Akun terhubung & sinkron dengan bot • Ketuk untuk putuskan')
+                          : 'Tautkan 1-klik atau kode 6 digit untuk @DeteksiPelanggaran_bot',
                       trailing: isTgLinked
                           ? Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
+                                horizontal: 9,
                                 vertical: 4,
                               ),
                               decoration: BoxDecoration(
-                                color:
-                                    AppColors.compliant.withValues(alpha: 0.16),
+                                color: AppColors.compliant.withValues(alpha: 0.16),
                                 borderRadius: BorderRadius.circular(99),
                               ),
                               child: const Row(
@@ -711,15 +739,15 @@ class _ProfileScreenState extends State<ProfileScreen>
                                   Text(
                                     'Aktif',
                                     style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
                                       color: AppColors.compliant,
                                     ),
                                   ),
                                 ],
                               ),
                             )
-                          : const Icon(LucideIcons.chevronRight),
+                          : null,
                       onTap: () => isTgLinked
                           ? _confirmUnlinkTelegram(context)
                           : _showLinkTelegramDialog(context),
@@ -729,167 +757,318 @@ class _ProfileScreenState extends State<ProfileScreen>
               ),
               const SizedBox(height: 14),
 
-              // Pengaturan Tema (Light/Dark + 6 Preset Warna + 3 Animasi Transisi)
+              // 3. Menu Group 2 (Ubah Tema + 3x2 Swatch Grid + Animasi + Bahasa ID/EN + Tentang)
               Card(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SwitchListTile(
-                      secondary: Icon(
-                        themeProvider.isDarkMode
-                            ? LucideIcons.moon
-                            : LucideIcons.sun,
-                      ),
-                      title: Text(
-                        strings.themeSettings,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      subtitle: Text(
-                        '${themeProvider.isDarkMode ? strings.darkMode : strings.lightMode} • ${palette.name}',
-                      ),
-                      value: themeProvider.isDarkMode,
-                      onChanged: (val) => themeProvider.toggleDarkMode(val),
-                    ),
-                    const Divider(indent: 16, endIndent: 16),
+                    // Baris Ubah Tema + Animated Sun/Moon Pill Switch
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-                      child: Text(
-                        strings.colorPreset,
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: AppTheme.presets.map((item) {
-                          final selected = themeProvider.preset == item.preset;
-                          final dotColor =
-                              isDark ? item.accentDark : item.accentLight;
-                          return ChoiceChip(
-                            selected: selected,
-                            showCheckmark: false,
-                            avatar: Container(
-                              width: 14,
-                              height: 14,
-                              decoration: BoxDecoration(
-                                color: dotColor,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: Colors.white,
-                                  width: 1.5,
-                                ),
-                              ),
-                            ),
-                            label: Text(
-                              item.name,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: selected
-                                    ? FontWeight.w800
-                                    : FontWeight.w600,
-                              ),
-                            ),
-                            onSelected: (_) =>
-                                themeProvider.setPreset(item.preset),
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                    const Divider(indent: 16, endIndent: 16),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-                      child: Text(
-                        strings.transitionAnimation,
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          _AnimStyleChip(
-                            label: 'Diagonal Slash',
-                            selected: themeProvider.transitionStyle ==
-                                ThemeTransitionStyle.diagonalSlash,
-                            onTap: () => themeProvider.setTransitionStyle(
-                              ThemeTransitionStyle.diagonalSlash,
-                            ),
-                          ),
-                          _AnimStyleChip(
-                            label: 'Radial Wave',
-                            selected: themeProvider.transitionStyle ==
-                                ThemeTransitionStyle.radialWave,
-                            onTap: () => themeProvider.setTransitionStyle(
-                              ThemeTransitionStyle.radialWave,
-                            ),
-                          ),
-                          _AnimStyleChip(
-                            label: 'Silk Aurora',
-                            selected: themeProvider.transitionStyle ==
-                                ThemeTransitionStyle.silkAurora,
-                            onTap: () => themeProvider.setTransitionStyle(
-                              ThemeTransitionStyle.silkAurora,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // Pilihan Bahasa (Indonesia / English) & Tentang Aplikasi
-              Card(
-                child: Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                      padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
                       child: Row(
                         children: [
-                          const Icon(LucideIcons.languages, size: 22),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Text(
-                              strings.languageLabel,
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w600),
+                          _IconBadge(
+                            bg: themeProvider.isDarkMode
+                                ? theme.colorScheme.primary
+                                    .withValues(alpha: 0.15)
+                                : AppColors.warningSoftLight,
+                            child: Icon(
+                              themeProvider.isDarkMode
+                                  ? LucideIcons.moon
+                                  : LucideIcons.sun,
+                              size: 18,
+                              color: themeProvider.isDarkMode
+                                  ? theme.colorScheme.primary
+                                  : AppColors.warning,
                             ),
                           ),
-                          SegmentedButton<String>(
-                            style: SegmentedButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  strings.isEn ? 'Change Theme' : 'Ubah Tema',
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 1),
+                                Text(
+                                  '${palette.shortTitle} • ${palette.shortSub}',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: isDark
+                                        ? AppColors.darkTextSecondary
+                                        : AppColors.lightTextSecondary,
+                                  ),
+                                ),
+                              ],
                             ),
-                            segments: const [
-                              ButtonSegment(value: 'id', label: Text('ID')),
-                              ButtonSegment(value: 'en', label: Text('EN')),
-                            ],
-                            selected: {localeProvider?.localeCode ?? 'id'},
-                            onSelectionChanged: (s) {
-                              localeProvider?.setLocale(s.first);
+                          ),
+                          _AnimatedThemePillSwitch(
+                            isDark: themeProvider.isDarkMode,
+                            onChanged: (v) => themeProvider.toggleDarkMode(v),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    // 3x2 Grid 6 Pilihan Warna Elegan (.inapp-preset-card)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Divider(height: 1),
+                          const SizedBox(height: 10),
+                          Text(
+                            strings.isEn ? 'COLOR THEME' : 'PILIHAN WARNA',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.8,
+                              color: isDark
+                                  ? AppColors.darkTextSecondary
+                                  : AppColors.lightTextSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          GridView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            itemCount: AppTheme.presets.length,
+                            gridDelegate:
+                                const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 3,
+                              mainAxisSpacing: 8,
+                              crossAxisSpacing: 8,
+                              mainAxisExtent: 68,
+                            ),
+                            itemBuilder: (context, idx) {
+                              final item = AppTheme.presets[idx];
+                              final selected =
+                                  themeProvider.preset == item.preset;
+                              return InkWell(
+                                borderRadius: BorderRadius.circular(14),
+                                onTap: () =>
+                                    themeProvider.setPreset(item.preset),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 180),
+                                  padding: const EdgeInsets.all(8),
+                                  decoration: BoxDecoration(
+                                    color: selected
+                                        ? theme.colorScheme.surface
+                                        : mutedBg,
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: selected
+                                          ? theme.colorScheme.primary
+                                          : theme.colorScheme.outline,
+                                      width: selected ? 1.6 : 1,
+                                    ),
+                                    boxShadow: selected
+                                        ? [
+                                            BoxShadow(
+                                              color: theme.colorScheme.primary
+                                                  .withValues(alpha: 0.18),
+                                              spreadRadius: 2,
+                                            ),
+                                          ]
+                                        : null,
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Container(
+                                        height: 9,
+                                        width: double.infinity,
+                                        decoration: BoxDecoration(
+                                          gradient: item.swatchGradient,
+                                          borderRadius:
+                                              BorderRadius.circular(99),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        item.shortTitle,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w800,
+                                          height: 1.1,
+                                        ),
+                                      ),
+                                      Text(
+                                        item.shortSub,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 8.8,
+                                          height: 1.2,
+                                          color: isDark
+                                              ? AppColors.darkTextSecondary
+                                              : AppColors.lightTextSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
                             },
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            strings.isEn
+                                ? 'THEME TRANSITION ANIMATION'
+                                : 'ANIMASI SAPUAN TEMA',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.8,
+                              color: isDark
+                                  ? AppColors.darkTextSecondary
+                                  : AppColors.lightTextSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              _AnimStyleChip(
+                                label: 'Diagonal Slash',
+                                selected: themeProvider.transitionStyle ==
+                                    ThemeTransitionStyle.diagonalSlash,
+                                onTap: () => themeProvider.setTransitionStyle(
+                                  ThemeTransitionStyle.diagonalSlash,
+                                ),
+                              ),
+                              _AnimStyleChip(
+                                label: 'Radial Wave',
+                                selected: themeProvider.transitionStyle ==
+                                    ThemeTransitionStyle.radialWave,
+                                onTap: () => themeProvider.setTransitionStyle(
+                                  ThemeTransitionStyle.radialWave,
+                                ),
+                              ),
+                              _AnimStyleChip(
+                                label: 'Silk Aurora',
+                                selected: themeProvider.transitionStyle ==
+                                    ThemeTransitionStyle.silkAurora,
+                                onTap: () => themeProvider.setTransitionStyle(
+                                  ThemeTransitionStyle.silkAurora,
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
                     ),
                     const Divider(indent: 16, endIndent: 16),
-                    ListTile(
-                      minVerticalPadding: 14,
-                      leading: const Icon(LucideIcons.info),
-                      title: Text(
-                        strings.aboutApp,
-                        style: const TextStyle(fontWeight: FontWeight.w600),
+
+                    // Bahasa Aplikasi (Segmented 2-kolom Indonesia / English + Bendera)
+                    Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        children: [
+                          Row(
+                            children: [
+                              _IconBadge(
+                                bg: theme.colorScheme.primary
+                                    .withValues(alpha: 0.14),
+                                child: Icon(
+                                  LucideIcons.globe,
+                                  size: 18,
+                                  color: theme.colorScheme.primary,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      strings.isEn
+                                          ? 'App Language'
+                                          : 'Bahasa Aplikasi',
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    Text(
+                                      strings.isEn
+                                          ? 'English (EN)'
+                                          : 'Bahasa Indonesia (ID)',
+                                      style: theme.textTheme.bodySmall?.copyWith(
+                                        color: isDark
+                                            ? AppColors.darkTextSecondary
+                                            : AppColors.lightTextSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: mutedBg,
+                              borderRadius: BorderRadius.circular(14),
+                              border:
+                                  Border.all(color: theme.colorScheme.outline),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: _LangSegmentBtn(
+                                    label: 'Indonesia',
+                                    isEnglishFlag: false,
+                                    selected:
+                                        (localeProvider?.localeCode ?? 'id') !=
+                                            'en',
+                                    onTap: () =>
+                                        localeProvider?.setLocale('id'),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: _LangSegmentBtn(
+                                    label: 'English',
+                                    isEnglishFlag: true,
+                                    selected:
+                                        (localeProvider?.localeCode ?? 'id') ==
+                                            'en',
+                                    onTap: () =>
+                                        localeProvider?.setLocale('en'),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                       ),
-                      subtitle: Text('MotoCheck • $_versionLabel'),
-                      trailing: const Icon(LucideIcons.chevronRight),
+                    ),
+                    const Divider(indent: 16, endIndent: 16),
+
+                    // Bantuan & Tentang Aplikasi
+                    _ProfileMenuRow(
+                      iconBox: _IconBadge(
+                        bg: mutedBg,
+                        child: Icon(
+                          LucideIcons.info,
+                          size: 18,
+                          color: theme.colorScheme.onSurface,
+                        ),
+                      ),
+                      title: strings.aboutApp,
+                      subtitle: 'MotoCheck • $_versionLabel',
                       onTap: () => _showAboutDialog(context),
                     ),
                   ],
@@ -897,26 +1076,254 @@ class _ProfileScreenState extends State<ProfileScreen>
               ),
               const SizedBox(height: 14),
 
-              // Keluar Akun
+              // 4. Keluar Akun (standalone card dengan soft red icon box)
               Card(
-                child: ListTile(
-                  minVerticalPadding: 14,
-                  leading: const Icon(
-                    LucideIcons.logOut,
-                    color: AppColors.violation,
-                  ),
-                  title: Text(
-                    strings.logout,
-                    style: const TextStyle(
-                      color: AppColors.violation,
-                      fontWeight: FontWeight.w700,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(22),
+                  onTap: () => _confirmLogout(context),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Row(
+                      children: [
+                        _IconBadge(
+                          bg: isDark
+                              ? AppColors.violationSoftDark
+                              : AppColors.violationSoftLight,
+                          child: Icon(
+                            LucideIcons.logOut,
+                            size: 18,
+                            color: isDark
+                                ? AppColors.violationDark
+                                : AppColors.violation,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Text(
+                          strings.logout,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w800,
+                            color: isDark
+                                ? AppColors.violationDark
+                                : AppColors.violation,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  onTap: () => _confirmLogout(context),
                 ),
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _IconBadge extends StatelessWidget {
+  final Color bg;
+  final Widget child;
+
+  const _IconBadge({required this.bg, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Center(child: child),
+    );
+  }
+}
+
+class _ProfileMenuRow extends StatelessWidget {
+  final Widget iconBox;
+  final String title;
+  final String subtitle;
+  final Widget? trailing;
+  final VoidCallback onTap;
+
+  const _ProfileMenuRow({
+    required this.iconBox,
+    required this.title,
+    required this.subtitle,
+    this.trailing,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        child: Row(
+          children: [
+            iconBox,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: isDark
+                          ? AppColors.darkTextSecondary
+                          : AppColors.lightTextSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            trailing ??
+                Icon(
+                  LucideIcons.chevronRight,
+                  size: 16,
+                  color: isDark
+                      ? AppColors.darkTextSecondary
+                      : AppColors.lightTextSecondary,
+                ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AnimatedThemePillSwitch extends StatelessWidget {
+  final bool isDark;
+  final ValueChanged<bool> onChanged;
+
+  const _AnimatedThemePillSwitch({
+    required this.isDark,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () => onChanged(!isDark),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 280),
+        width: 52,
+        height: 30,
+        padding: const EdgeInsets.all(2.5),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(99),
+          gradient: isDark
+              ? const LinearGradient(
+                  colors: [Color(0xFF059669), Color(0xFF0D9488)],
+                )
+              : null,
+          color: isDark ? null : const Color(0xFFE2E8F0),
+          border: isDark
+              ? null
+              : Border.all(color: Colors.black.withValues(alpha: 0.1)),
+        ),
+        child: AnimatedAlign(
+          duration: const Duration(milliseconds: 300),
+          curve: const Cubic(0.34, 1.45, 0.64, 1.0),
+          alignment: isDark ? Alignment.centerRight : Alignment.centerLeft,
+          child: Container(
+            width: 24,
+            height: 24,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.2),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Icon(
+              isDark ? LucideIcons.moon : LucideIcons.sun,
+              size: 13,
+              color: isDark ? const Color(0xFF059669) : const Color(0xFFD97706),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LangSegmentBtn extends StatelessWidget {
+  final String label;
+  final bool isEnglishFlag;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _LangSegmentBtn({
+    required this.label,
+    required this.isEnglishFlag,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
+        decoration: BoxDecoration(
+          color: selected ? theme.colorScheme.surface : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          border: selected
+              ? Border.all(color: theme.colorScheme.outline)
+              : null,
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.12),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : null,
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            LanguageFlagIcon(isEnglish: isEnglishFlag),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -938,8 +1345,39 @@ class _AnimStyleChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return ChoiceChip(
       selected: selected,
-      label: Text(label, style: const TextStyle(fontSize: 12)),
+      label: Text(label, style: const TextStyle(fontSize: 11.5)),
       onSelected: (_) => onTap(),
+    );
+  }
+}
+
+class _AboutBrandChip extends StatelessWidget {
+  final Widget icon;
+  final String label;
+
+  const _AboutBrandChip({required this.icon, required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: theme.colorScheme.outline),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          icon,
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1003,20 +1441,28 @@ class _TelegramOtpCountdownDialogState
     final expired = _remaining == 0;
 
     return AlertDialog(
-      title: const Text('Hubungkan & Verifikasi Telegram'),
+      title: const Row(
+        children: [
+          TelegramBrandLogo(size: 26),
+          SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Hubungkan & Verifikasi Telegram',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+            ),
+          ),
+        ],
+      ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Expanded(
-                child: Text(
-                  'Tautkan ke @${widget.botUsername}:',
-                ),
-              ),
+              Expanded(child: Text('Tautkan ke @${widget.botUsername}:')),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
                   color: (expired ? AppColors.violation : AppColors.compliant)
                       .withValues(alpha: 0.14),
@@ -1041,8 +1487,8 @@ class _TelegramOtpCountdownDialogState
               color: Theme.of(context)
                   .colorScheme
                   .primaryContainer
-                  .withValues(alpha: 0.45),
-              borderRadius: BorderRadius.circular(14),
+                  .withValues(alpha: 0.5),
+              borderRadius: BorderRadius.circular(16),
             ),
             child: SelectableText(
               widget.code,
@@ -1055,7 +1501,7 @@ class _TelegramOtpCountdownDialogState
           ),
           const SizedBox(height: 12),
           Text(
-            'Cara cepat 1-klik: salin tautan verifikasi di bawah lalu buka di Telegram dan tekan Start, atau kirim:\n$commandText',
+            'Cara cepat 1-klik: salin tautan verifikasi lalu buka di Telegram dan tekan Start, atau kirim:\n$commandText',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: 8),
@@ -1107,15 +1553,13 @@ class _TelegramOtpCountdownDialogState
 
 class _HeroBadgeChip extends StatelessWidget {
   final String label;
-  final Color bgColor;
-  final IconData? icon;
-  final Color? iconColor;
+  final Widget? leading;
+  final Widget? trailing;
 
   const _HeroBadgeChip({
     required this.label,
-    required this.bgColor,
-    this.icon,
-    this.iconColor,
+    this.leading,
+    this.trailing,
   });
 
   @override
@@ -1123,27 +1567,31 @@ class _HeroBadgeChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
       decoration: BoxDecoration(
-        color: bgColor,
+        color: Colors.white.withValues(alpha: 0.16),
         borderRadius: BorderRadius.circular(99),
         border: Border.all(color: Colors.white.withValues(alpha: 0.22)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (leading != null) ...[
+            leading!,
+            const SizedBox(width: 5),
+          ],
           Flexible(
             child: Text(
               label,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: Colors.white,
-                fontSize: 11.5,
+                fontSize: 11,
                 fontWeight: FontWeight.w700,
               ),
             ),
           ),
-          if (icon != null) ...[
+          if (trailing != null) ...[
             const SizedBox(width: 5),
-            Icon(icon, size: 14, color: iconColor ?? Colors.white),
+            trailing!,
           ],
         ],
       ),

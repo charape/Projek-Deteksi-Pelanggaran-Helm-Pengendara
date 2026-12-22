@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../core/theme/app_theme.dart';
 import '../providers/auth_provider.dart';
+import '../widgets/brand_logos.dart';
 import '../widgets/user_avatar.dart';
 import 'edit_profile_screen.dart';
 
@@ -72,38 +73,51 @@ class _ViewProfileScreenState extends State<ViewProfileScreen> {
                       radius: 48,
                     ),
                     const SizedBox(height: 14),
-                    Text(
-                      user?.name ?? '-',
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                      textAlign: TextAlign.center,
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            user?.name ?? '-',
+                            style: theme.textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        const MetaVerifiedBadge(size: 20),
+                      ],
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
                         vertical: 5,
                       ),
                       decoration: BoxDecoration(
-                        color: isDark
-                            ? AppColors.compliantSoftDark
-                            : AppColors.compliantSoftLight,
+                        color: const Color(0xFF0088F5)
+                            .withValues(alpha: isDark ? 0.16 : 0.10),
                         borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: const Color(0xFF0088F5)
+                              .withValues(alpha: isDark ? 0.30 : 0.22),
+                        ),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
-                            LucideIcons.badgeCheck,
-                            size: 16,
-                            color: AppColors.compliant,
-                          ),
+                          const MetaVerifiedBadge(size: 14),
                           const SizedBox(width: 6),
                           Text(
                             accountBadge,
-                            style: const TextStyle(
-                              color: AppColors.compliant,
+                            style: TextStyle(
+                              color: isDark
+                                  ? const Color(0xFF60A5FA)
+                                  : const Color(0xFF0070D2),
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
                             ),

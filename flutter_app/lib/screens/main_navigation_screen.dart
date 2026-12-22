@@ -8,6 +8,7 @@ import '../core/theme/app_theme.dart';
 import '../providers/auth_provider.dart';
 import '../providers/detection_provider.dart';
 import '../providers/locale_provider.dart';
+import '../providers/theme_provider.dart';
 import '../providers/youtube_provider.dart';
 import '../services/update_checker_service.dart';
 import '../widgets/curved_sliding_notch_nav.dart';
@@ -90,6 +91,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 
   void _openHistoryTab() => _selectTab(2);
 
+  void _openProfileTab() => _selectTab(4);
+
   Widget _buildActiveScreen() {
     switch (_currentIndex) {
       case 0:
@@ -99,6 +102,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             onQuickCapture: () => _openDetectWithSource(ImageSource.camera),
             onQuickGallery: () => _openDetectWithSource(ImageSource.gallery),
             onViewAllHistory: _openHistoryTab,
+            onOpenProfile: _openProfileTab,
           ),
         );
       case 1:
@@ -138,6 +142,13 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
     final isDark = theme.brightness == Brightness.dark;
     final strings = AppStrings.of(context);
 
+    AppPresetPalette palette;
+    try {
+      palette = context.watch<ThemeProvider>().palette;
+    } catch (_) {
+      palette = AppTheme.paletteOf(AppThemePreset.emeraldPorcelain);
+    }
+
     YoutubeProvider? ytProvider;
     try {
       ytProvider = context.watch<YoutubeProvider>();
@@ -145,8 +156,9 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
       ytProvider = null;
     }
 
-    final barColor = theme.colorScheme.surface;
-    final activeColor = theme.colorScheme.primary;
+    final barColor = isDark
+        ? palette.surfaceDark.withValues(alpha: 0.97)
+        : Colors.white.withValues(alpha: 0.96);
     final inactiveColor =
         isDark ? AppColors.darkTextSecondary : AppColors.lightTextSecondary;
     final borderColor = theme.colorScheme.outline;
@@ -193,8 +205,8 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           CurvedSlidingNotchNavBar(
             currentIndex: _currentIndex,
             onTap: _selectTab,
+            palette: palette,
             barColor: barColor,
-            activeColor: activeColor,
             inactiveColor: inactiveColor,
             borderColor: borderColor,
             items: [
@@ -213,6 +225,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
               CurvedNavTabItem(
                 icon: LucideIcons.circlePlay,
                 label: strings.tabYoutube,
+                isYoutube: true,
                 showPlayingDot: ytProvider?.isPlaying == true,
               ),
               CurvedNavTabItem(

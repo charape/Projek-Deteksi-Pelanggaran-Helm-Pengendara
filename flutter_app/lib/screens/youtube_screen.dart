@@ -9,6 +9,7 @@ import '../models/youtube_models.dart';
 import '../providers/locale_provider.dart';
 import '../providers/theme_provider.dart';
 import '../providers/youtube_provider.dart';
+import '../widgets/brand_logos.dart';
 
 /// Dialog pemilihan format & kualitas MP3/MP4 memakai hasil ekstraksi API YouTube Downloader.
 Future<void> showYoutubeDownloadDialog(
@@ -264,7 +265,38 @@ class _YoutubeScreenState extends State<YoutubeScreen>
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('YouTube Media & Unduh'),
+        title: Row(
+          children: [
+            const YouTubeBrandLogo(size: 24),
+            const SizedBox(width: 10),
+            Flexible(
+              child: Text(
+                strings.isEn ? 'YouTube Music' : 'Musik YouTube',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 14),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEF4444).withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(99),
+              ),
+              child: const Text(
+                'MP3 / MP4',
+                style: TextStyle(
+                  color: Color(0xFFEF4444),
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+        ],
         bottom: TabBar(
           controller: _tabController,
           indicatorColor: theme.colorScheme.primary,
@@ -340,20 +372,22 @@ class _YoutubeScreenState extends State<YoutubeScreen>
             const SizedBox(width: 10),
             FilledButton(
               style: FilledButton.styleFrom(
-                minimumSize: const Size(52, 52),
+                backgroundColor: const Color(0xFFEF4444),
+                foregroundColor: Colors.white,
+                minimumSize: const Size(62, 50),
                 padding: const EdgeInsets.symmetric(horizontal: 14),
               ),
               onPressed: yt.isSearching ? null : () => _submitSearch(),
               child: yt.isSearching
                   ? const SizedBox(
-                      width: 20,
-                      height: 20,
+                      width: 18,
+                      height: 18,
                       child: CircularProgressIndicator(
                         strokeWidth: 2.2,
                         color: Colors.white,
                       ),
                     )
-                  : const Icon(LucideIcons.arrowRight, size: 20),
+                  : Text(strings.isEn ? 'Search' : 'Cari'),
             ),
           ],
         ),
@@ -467,12 +501,8 @@ class _YoutubeScreenState extends State<YoutubeScreen>
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 30),
               child: Column(
                 children: [
-                  Icon(
-                    LucideIcons.circlePlay,
-                    size: 46,
-                    color: theme.colorScheme.primary,
-                  ),
-                  const SizedBox(height: 10),
+                  const YouTubeBrandLogo(size: 40),
+                  const SizedBox(height: 12),
                   Text(
                     'Cari Video atau Tempel Link YouTube',
                     textAlign: TextAlign.center,

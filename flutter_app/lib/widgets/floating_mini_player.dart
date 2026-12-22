@@ -5,9 +5,11 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../core/theme/app_theme.dart';
+import '../providers/locale_provider.dart';
 import '../providers/youtube_provider.dart';
+import 'brand_logos.dart';
 
-/// Floating Mini Music Player yang muncul di atas bottom nav bar pada tab selain YouTube.
+/// Floating Mini Music Player 1:1 selaras `.mini-music-bar` template HTML.
 class FloatingMiniPlayer extends StatefulWidget {
   final VoidCallback onOpenYoutubeTab;
   final VoidCallback onQuickDownload;
@@ -55,24 +57,20 @@ class _FloatingMiniPlayerState extends State<FloatingMiniPlayer>
 
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final strings = AppStrings.of(context);
     final disableAnim = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
       child: Material(
-        color: isDark
-            ? theme.colorScheme.surface.withValues(alpha: 0.96)
-            : Colors.white.withValues(alpha: 0.97),
-        elevation: 8,
-        shadowColor: Colors.black.withValues(alpha: 0.22),
+        color: theme.colorScheme.surface,
+        elevation: 10,
+        shadowColor: Colors.black.withValues(alpha: 0.3),
         borderRadius: BorderRadius.circular(18),
         child: Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: theme.colorScheme.primary.withValues(alpha: 0.35),
-              width: 1.1,
-            ),
+            border: Border.all(color: theme.colorScheme.outline, width: 1.1),
           ),
           child: InkWell(
             borderRadius: BorderRadius.circular(18),
@@ -81,18 +79,21 @@ class _FloatingMiniPlayerState extends State<FloatingMiniPlayer>
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               child: Row(
                 children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: SizedBox(
-                      width: 42,
-                      height: 42,
-                      child: track.thumbnail.isNotEmpty
-                          ? Image.network(
-                              track.thumbnail,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) => _thumbPlaceholder(theme),
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEF4444).withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Center(
+                      child: yt.isPlaying && !disableAnim
+                          ? AnimatedBuilder(
+                              animation: _eqController,
+                              builder: (_, _) =>
+                                  _RedEqualizerBars(t: _eqController.value),
                             )
-                          : _thumbPlaceholder(theme),
+                          : const YouTubeBrandLogo(size: 20),
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -101,36 +102,21 @@ class _FloatingMiniPlayerState extends State<FloatingMiniPlayer>
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          children: [
-                            if (yt.isPlaying && !disableAnim) ...[
-                              AnimatedBuilder(
-                                animation: _eqController,
-                                builder: (_, _) => _MiniEqualizerBars(
-                                  t: _eqController.value,
-                                  color: theme.colorScheme.primary,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                            ],
-                            Expanded(
-                              child: Text(
-                                track.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.labelLarge?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
                         Text(
-                          track.channel,
+                          track.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 1),
+                        Text(
+                          '${track.channel} • ${strings.isEn ? 'Tap to control' : 'Ketuk untuk kontrol'}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelSmall?.copyWith(
+                            fontSize: 10,
                             color: isDark
                                 ? AppColors.darkTextSecondary
                                 : AppColors.lightTextSecondary,
@@ -139,27 +125,53 @@ class _FloatingMiniPlayerState extends State<FloatingMiniPlayer>
                       ],
                     ),
                   ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    tooltip: yt.isPlaying ? 'Jeda' : 'Putar',
-                    onPressed: yt.togglePlayPause,
-                    icon: Icon(
-                      yt.isPlaying ? LucideIcons.pause : LucideIcons.play,
-                      size: 19,
-                      color: theme.colorScheme.primary,
+                  const SizedBox(width: 6),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: widget.onQuickDownload,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primary.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: theme.colorScheme.primary.withValues(alpha: 0.28),
+                        ),
+                      ),
+                      child: Text(
+                        'MP3/4',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                          color: theme.colorScheme.primary,
+                        ),
+                      ),
                     ),
                   ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    tooltip: 'Unduh MP3/MP4',
-                    onPressed: widget.onQuickDownload,
-                    icon: const Icon(LucideIcons.download, size: 18),
-                  ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    tooltip: 'Tutup Pemutar',
-                    onPressed: yt.stopAndClosePlayer,
-                    icon: const Icon(LucideIcons.x, size: 18),
+                  const SizedBox(width: 6),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(99),
+                    onTap: yt.stopAndClosePlayer,
+                    child: Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.08)
+                            : Colors.black.withValues(alpha: 0.06),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        LucideIcons.x,
+                        size: 14,
+                        color: isDark
+                            ? AppColors.darkTextSecondary
+                            : AppColors.lightTextSecondary,
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -169,18 +181,12 @@ class _FloatingMiniPlayerState extends State<FloatingMiniPlayer>
       ),
     );
   }
-
-  Widget _thumbPlaceholder(ThemeData theme) => Container(
-        color: theme.colorScheme.primary.withValues(alpha: 0.16),
-        child: Icon(LucideIcons.music2, color: theme.colorScheme.primary, size: 20),
-      );
 }
 
-class _MiniEqualizerBars extends StatelessWidget {
+class _RedEqualizerBars extends StatelessWidget {
   final double t;
-  final Color color;
 
-  const _MiniEqualizerBars({required this.t, required this.color});
+  const _RedEqualizerBars({required this.t});
 
   @override
   Widget build(BuildContext context) {
@@ -194,9 +200,30 @@ class _MiniEqualizerBars extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Container(width: 3, height: h1, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2))),
-          Container(width: 3, height: h2, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2))),
-          Container(width: 3, height: h3, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2))),
+          Container(
+            width: 3,
+            height: h1,
+            decoration: BoxDecoration(
+              color: const Color(0xFFEF4444),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          Container(
+            width: 3,
+            height: h2,
+            decoration: BoxDecoration(
+              color: const Color(0xFFEF4444),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          Container(
+            width: 3,
+            height: h3,
+            decoration: BoxDecoration(
+              color: const Color(0xFFEF4444),
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
         ],
       ),
     );
